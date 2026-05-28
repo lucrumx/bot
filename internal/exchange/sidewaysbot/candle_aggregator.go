@@ -1,0 +1,64 @@
+package sidewaysbot
+
+import (
+	"sync"
+	"time"
+
+	"github.com/shopspring/decimal"
+
+	"github.com/lucrumx/bot/internal/exchange"
+)
+
+// CandleAggregator aggregates trade ticks into OHLCV candles.
+// onClose is called synchronously each time a candle closes.
+type CandleAggregator struct {
+	mu       sync.Mutex
+	interval time.Duration
+	current  map[string]*exchange.Candle
+	onClose  func(symbol string, candle exchange.Candle)
+}
+
+// NewCandleAggregator creates an aggregator with the given candle interval.
+func NewCandleAggregator(interval time.Duration, onClose func(string, exchange.Candle)) *CandleAggregator {
+	return &CandleAggregator{
+		interval: interval,
+		current:  make(map[string]*exchange.Candle),
+		onClose:  onClose,
+	}
+}
+
+// Process updates the current candle for the trade's symbol.
+// If the trade crosses the interval boundary the current candle is flushed via onClose.
+func (a *CandleAggregator) Process(trade exchange.Trade) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	ts := time.UnixMilli(trade.Ts)
+	candleStart := ts.Truncate(a.interval)
+	price := decimal.NewFromFloat(trade.Price)
+	volume := decimal.NewFromFloat(trade.Volume)
+
+	cur, ok := a.current[trade.Symbol]
+	if !ok || cur.StartTime.Before(candleStart) {
+		if ok {
+			a.onClose(trade.Symbol, *cur)
+		}
+		a.current[trade.Symbol] = &exchange.Candle{
+			StartTime: candleStart,
+			Open:      price,
+			High:      price,
+			Low:       price,
+			Close:     price,
+			Volume:    volume,
+		}
+		return
+	}
+	if price.GreaterThan(cur.High) {
+		cur.High = price
+	}
+	if price.LessThan(cur.Low) {
+		cur.Low = price
+	}
+	cur.Close = price
+	cur.Volume = cur.Volume.Add(volume)
+}
