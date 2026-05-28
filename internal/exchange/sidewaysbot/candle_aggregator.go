@@ -30,6 +30,13 @@ func NewCandleAggregator(interval time.Duration, onClose func(string, exchange.C
 // Process updates the current candle for the trade's symbol.
 // If the trade crosses the interval boundary the current candle is flushed via onClose.
 func (a *CandleAggregator) Process(trade exchange.Trade) {
+	// Discard malformed ticks before they corrupt candle OHLCV data.
+	// The engine has its own price guard, but the aggregator is called first in bot.go,
+	// so we must validate here independently.
+	if trade.Price <= 0 || trade.Ts <= 0 {
+		return
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 

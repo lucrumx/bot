@@ -324,9 +324,11 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 		closeOrder.ID = uuid.New()
 		if err2 := e.client.CloseOrder(ctx, closeOrder); err2 != nil {
 			e.logger.Error().Err(err2).Str("symbol", pos.Symbol).
-				Msg("❌ close order retry failed — evicting from memory and blacklisting for manual check")
-			// Evict from memory to stop the infinite TP/SL retry loop on every tick.
-			// The position may be open on the exchange — requires manual intervention.
+				Str("db_id", pos.DBRecordID.String()).
+				Msg("❌ close order retry failed — marking DB as CLOSED_UNKNOWN and blacklisting for manual check")
+			// Mark DB as CLOSED_UNKNOWN so the record doesn't stay OPEN forever.
+			// The first attempt may have succeeded on the exchange but the HTTP response was lost.
+			_ = e.repo.UpdateClosed(pos.DBRecordID, price, models.SidewaysPositionStatusClosedUnknown, closeOrder.ID)
 			e.positions.Remove(pos.Symbol)
 			e.blacklistSymbol(pos.Symbol)
 			return

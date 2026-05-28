@@ -26,8 +26,21 @@ type Bot struct {
 	engine     *Engine
 }
 
-// NewBot constructs all components.
+// NewBot constructs all components. Calls logger.Fatal if the config is invalid.
 func NewBot(cfg config.SidewaysBotConfig, client *bybit.Client, db *gorm.DB, logger zerolog.Logger) *Bot {
+	switch {
+	case cfg.KlineInterval <= 0:
+		logger.Fatal().Int("kline_interval", cfg.KlineInterval).Msg("❌ kline_interval must be > 0")
+	case cfg.KlineLimit <= 0:
+		logger.Fatal().Int("kline_limit", cfg.KlineLimit).Msg("❌ kline_limit must be > 0")
+	case cfg.MaxPositions <= 0:
+		logger.Fatal().Int("max_positions", cfg.MaxPositions).Msg("❌ max_positions must be > 0")
+	case cfg.BBWidthThreshold <= 0:
+		logger.Fatal().Float64("bb_width_threshold", cfg.BBWidthThreshold).Msg("❌ bb_width_threshold must be > 0")
+	case cfg.MinOrderValueUSDT <= 0:
+		logger.Fatal().Float64("min_order_value_usdt", cfg.MinOrderValueUSDT).Msg("❌ min_order_value_usdt must be > 0")
+	}
+
 	store := NewCandleStore(cfg.KlineLimit + 10)
 	detector := NewSidewaysDetector(cfg, store, logger)
 	aggregator := NewCandleAggregator(
@@ -185,7 +198,12 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 			b.store.Seed(s, candles)
 			b.detector.Evaluate(s)
 		}(sym)
-		time.Sleep(60 * time.Millisecond) // ~10 req/sec
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case <-time.After(60 * time.Millisecond): // ~10 req/sec
+		}
 	}
 	wg.Wait()
 	mu.Lock()

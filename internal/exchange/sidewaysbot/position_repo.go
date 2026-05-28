@@ -2,6 +2,7 @@ package sidewaysbot
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -36,6 +37,7 @@ func (r *PositionRepo) UpdateClosed(id uuid.UUID, closePrice decimal.Decimal, st
 			"close_price":    closePrice,
 			"status":         status,
 			"close_order_id": closeOrderID,
+			"updated_at":     time.Now(),
 		}).Error
 	if err != nil {
 		return fmt.Errorf("PositionRepo.UpdateClosed: %w", err)

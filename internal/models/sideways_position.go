@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	SidewaysPositionStatusOpen     = "OPEN"
-	SidewaysPositionStatusClosedTP = "CLOSED_TP"
-	SidewaysPositionStatusClosedSL = "CLOSED_SL"
+	SidewaysPositionStatusOpen          = "OPEN"
+	SidewaysPositionStatusClosedTP      = "CLOSED_TP"
+	SidewaysPositionStatusClosedSL      = "CLOSED_SL"
+	SidewaysPositionStatusClosedUnknown = "CLOSED_UNKNOWN" // close sent but result uncertain — requires manual check
 )
 
 // SidewaysPosition records a single range-trade lifecycle.
