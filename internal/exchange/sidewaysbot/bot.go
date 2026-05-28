@@ -177,10 +177,16 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 		Int("interval_min", b.cfg.KlineInterval).
 		Msg("⏳ bootstrapping klines")
 
+	stop := make(chan struct{})
 	done.Add(1)
 	go func() {
 		defer done.Done()
 		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
 			mu.Lock()
 			n := completed
 			mu.Unlock()
@@ -190,7 +196,6 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 			if n > 0 && n%50 == 0 {
 				b.logger.Info().Msgf("⏳ kline bootstrap progress %d/%d", n, total)
 			}
-			time.Sleep(500 * time.Millisecond)
 		}
 	}()
 
@@ -216,14 +221,14 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 		select {
 		case <-ctx.Done():
 			wg.Wait()
+			close(stop)
+			done.Wait()
 			return
 		case <-time.After(60 * time.Millisecond): // ~10 req/sec
 		}
 	}
 	wg.Wait()
-	mu.Lock()
-	completed = total
-	mu.Unlock()
+	close(stop)
 	done.Wait()
 
 	// Count how many symbols already look sideways after bootstrap.
