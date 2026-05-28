@@ -40,24 +40,16 @@ func (d *SidewaysDetector) Evaluate(symbol string) {
 	// Require the full window before evaluating — avoid false sideways on small samples.
 	if len(candles) < period {
 		d.mu.Lock()
-		prev := d.states[symbol]
 		d.states[symbol] = SidewaysState{IsSideways: false}
 		d.mu.Unlock()
-		if prev.IsSideways {
-			d.logger.Info().Str("symbol", symbol).Msg("sidewaysbot: sideways pattern lost (not enough candles)")
-		}
 		return
 	}
 
 	bb, err := BollingerBands(candles, len(candles))
 	if err != nil {
 		d.mu.Lock()
-		prev := d.states[symbol]
 		d.states[symbol] = SidewaysState{IsSideways: false}
 		d.mu.Unlock()
-		if prev.IsSideways {
-			d.logger.Info().Str("symbol", symbol).Msg("sidewaysbot: sideways pattern lost (not enough candles)")
-		}
 		return
 	}
 
@@ -83,10 +75,8 @@ func (d *SidewaysDetector) Evaluate(symbol string) {
 	}
 	d.mu.Unlock()
 
-	widthPct := bb.Width.Mul(decimal.NewFromInt(100))
-
-	switch {
-	case isSideways && !prev.IsSideways:
+	if isSideways && !prev.IsSideways {
+		widthPct := bb.Width.Mul(decimal.NewFromInt(100))
 		d.logger.Info().
 			Str("symbol", symbol).
 			Str("bb_lower", bb.Lower.StringFixed(6)).
@@ -95,13 +85,7 @@ func (d *SidewaysDetector) Evaluate(symbol string) {
 			Str("bb_width_pct", widthPct.StringFixed(2)).
 			Str("sma_slope_pct", decimal.NewFromFloat(slopePct).StringFixed(2)).
 			Int("candles", len(candles)).
-			Msg("sidewaysbot: sideways pattern detected")
-	case !isSideways && prev.IsSideways:
-		d.logger.Info().
-			Str("symbol", symbol).
-			Str("bb_width_pct", widthPct.StringFixed(2)).
-			Str("sma_slope_pct", decimal.NewFromFloat(slopePct).StringFixed(2)).
-			Msg("sidewaysbot: sideways pattern lost (trend resumed)")
+			Msg("📊 sideways pattern detected")
 	}
 }
 

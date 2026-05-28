@@ -118,7 +118,7 @@ func (e *Engine) blacklistSymbol(symbol string) {
 	e.logger.Warn().
 		Str("symbol", symbol).
 		Int("cooldown_sec", cooldown).
-		Msg("sidewaysbot: symbol blacklisted after order error")
+		Msg("🚫 symbol blacklisted after order error")
 }
 
 func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string, decimal.Decimal, decimal.Decimal, bool) {
@@ -169,7 +169,7 @@ func (e *Engine) calcQty(symbol string, price decimal.Decimal) (decimal.Decimal,
 func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, tp, sl decimal.Decimal, state SidewaysState) {
 	qty, err := e.calcQty(symbol, price)
 	if err != nil {
-		e.logger.Warn().Err(err).Str("symbol", symbol).Msg("sidewaysbot: skipping entry — qty check failed")
+		e.logger.Warn().Err(err).Str("symbol", symbol).Msg("⚠️ skipping entry — qty check failed")
 		e.blacklistSymbol(symbol)
 		return
 	}
@@ -189,7 +189,7 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 	}
 
 	if err := e.client.CreateOrder(ctx, order); err != nil {
-		e.logger.Error().Err(err).Str("symbol", symbol).Msg("sidewaysbot: failed to open position")
+		e.logger.Error().Err(err).Str("symbol", symbol).Msg("❌ failed to open position")
 		e.blacklistSymbol(symbol)
 		return
 	}
@@ -206,7 +206,7 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		OpenOrderID: order.ID,
 	}
 	if err := e.repo.Create(dbPos); err != nil {
-		e.logger.Error().Err(err).Str("symbol", symbol).Msg("sidewaysbot: failed to persist position, skipping")
+		e.logger.Error().Err(err).Str("symbol", symbol).Msg("❌ failed to persist position, skipping")
 		return
 	}
 
@@ -220,6 +220,10 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		DBRecordID: dbPos.ID,
 	})
 
+	icon := "📈"
+	if side == "SHORT" {
+		icon = "📉"
+	}
 	e.logger.Info().
 		Str("symbol", symbol).
 		Str("side", side).
@@ -230,7 +234,7 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		Str("bb_lower", state.LowerBB.StringFixed(6)).
 		Str("bb_upper", state.UpperBB.StringFixed(6)).
 		Str("bb_width_pct", state.UpperBB.Sub(state.LowerBB).Div(state.MidBB).Mul(decimal.NewFromInt(100)).StringFixed(2)).
-		Msg("sidewaysbot: position opened")
+		Msg(icon + " position opened")
 }
 
 func (e *Engine) checkTPSL(ctx context.Context, pos *ActivePosition, price decimal.Decimal) {
@@ -286,6 +290,10 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 	}
 	_ = pnlPct
 
+	closeIcon := "💰"
+	if status == models.SidewaysPositionStatusClosedSL {
+		closeIcon = "🛑"
+	}
 	e.logger.Info().
 		Str("symbol", pos.Symbol).
 		Str("side", pos.Side).
@@ -293,5 +301,5 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 		Str("close_price", price.StringFixed(6)).
 		Str("tp", pos.TP.StringFixed(6)).
 		Str("sl", pos.SL.StringFixed(6)).
-		Msg("sidewaysbot: position closed")
+		Msg(closeIcon + " position closed")
 }

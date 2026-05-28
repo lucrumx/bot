@@ -43,14 +43,14 @@ func NewBot(cfg config.SidewaysBotConfig, client *bybit.Client, db *gorm.DB, log
 
 // Run bootstraps and starts the main loop. Blocks until ctx is cancelled.
 func (b *Bot) Run(ctx context.Context) {
-	b.logger.Info().Msg("sidewaysbot: loading instruments")
+	b.logger.Info().Msg("⏳ loading instruments")
 
 	instruments, err := b.client.GetInstruments(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return
 		}
-		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to load instruments")
+		b.logger.Fatal().Err(err).Msg("❌ failed to load instruments")
 	}
 
 	tickers, err := b.client.GetTickers(ctx, []string{}, exchange.CategoryLinear)
@@ -58,7 +58,7 @@ func (b *Bot) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to load tickers")
+		b.logger.Fatal().Err(err).Msg("❌ failed to load tickers")
 	}
 	turnoverMap := make(map[string]decimal.Decimal, len(tickers))
 	for _, t := range tickers {
@@ -66,7 +66,7 @@ func (b *Bot) Run(ctx context.Context) {
 	}
 
 	filtered := b.filterInstruments(instruments, turnoverMap)
-	b.logger.Info().Int("count", len(filtered)).Msg("sidewaysbot: instruments after filter")
+	b.logger.Info().Int("count", len(filtered)).Msg("📋 instruments after filter")
 
 	symbols := make([]string, 0, len(filtered))
 	for sym := range filtered {
@@ -85,18 +85,18 @@ func (b *Bot) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to subscribe to trades")
+		b.logger.Fatal().Err(err).Msg("❌ failed to subscribe to trades")
 	}
 
-	b.logger.Info().Msg("sidewaysbot: running")
+	b.logger.Info().Msg("🚀 running")
 	for {
 		select {
 		case <-ctx.Done():
-			b.logger.Info().Msg("sidewaysbot: shutdown")
+			b.logger.Info().Msg("👋 shutdown")
 			return
 		case trade, ok := <-trades:
 			if !ok {
-				b.logger.Warn().Msg("sidewaysbot: trades channel closed")
+				b.logger.Warn().Msg("⚠️ trades channel closed")
 				return
 			}
 			b.aggregator.Process(trade)
@@ -127,7 +127,7 @@ func (b *Bot) filterInstruments(
 func (b *Bot) setLeverageAll(ctx context.Context, symbols []string) {
 	for _, sym := range symbols {
 		if err := b.client.SetLeverage(ctx, sym, b.cfg.Leverage); err != nil {
-			b.logger.Warn().Err(err).Str("symbol", sym).Msg("sidewaysbot: set leverage failed")
+			b.logger.Warn().Err(err).Str("symbol", sym).Msg("⚠️ set leverage failed")
 		}
 	}
 }
@@ -143,7 +143,7 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 
 	b.logger.Info().Int("symbols", total).Int("candles_per_symbol", b.cfg.KlineLimit).
 		Int("interval_min", b.cfg.KlineInterval).
-		Msg("sidewaysbot: bootstrapping klines")
+		Msg("⏳ bootstrapping klines")
 
 	done.Add(1)
 	go func() {
@@ -156,7 +156,7 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 				return
 			}
 			if n > 0 && n%50 == 0 {
-				b.logger.Info().Msgf("sidewaysbot: kline bootstrap progress %d/%d", n, total)
+				b.logger.Info().Msgf("⏳ kline bootstrap progress %d/%d", n, total)
 			}
 			time.Sleep(500 * time.Millisecond)
 		}
@@ -175,7 +175,7 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 			}()
 			candles, err := b.client.GetKlines(ctx, s, b.cfg.KlineInterval, b.cfg.KlineLimit)
 			if err != nil {
-				b.logger.Warn().Err(err).Str("symbol", s).Msg("sidewaysbot: kline bootstrap failed")
+				b.logger.Warn().Err(err).Str("symbol", s).Msg("⚠️ kline bootstrap failed")
 				return
 			}
 			b.store.Seed(s, candles)
@@ -199,5 +199,5 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 	b.logger.Info().
 		Int("total", total).
 		Int("sideways_found", sidewaysCount).
-		Msg("sidewaysbot: bootstrap complete")
+		Msg("✅ bootstrap complete")
 }
