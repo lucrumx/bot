@@ -1,0 +1,150 @@
+package sidewaysbot
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+
+	"github.com/lucrumx/bot/internal/config"
+	"github.com/lucrumx/bot/internal/exchange"
+	"github.com/lucrumx/bot/internal/exchange/client/bybit"
+)
+
+// Bot wires all components and runs the sideways trading strategy.
+type Bot struct {
+	cfg        config.SidewaysBotConfig
+	client     *bybit.Client
+	db         *gorm.DB
+	logger     zerolog.Logger
+	store      *CandleStore
+	aggregator *CandleAggregator
+	detector   *SidewaysDetector
+	engine     *Engine
+}
+
+// NewBot constructs all components.
+func NewBot(cfg config.SidewaysBotConfig, client *bybit.Client, db *gorm.DB, logger zerolog.Logger) *Bot {
+	store := NewCandleStore(cfg.KlineLimit + 10)
+	detector := NewSidewaysDetector(cfg, store)
+	aggregator := NewCandleAggregator(
+		time.Duration(cfg.KlineInterval)*time.Minute,
+		func(symbol string, candle exchange.Candle) {
+			store.Append(symbol, candle)
+			detector.Evaluate(symbol)
+		},
+	)
+	return &Bot{cfg: cfg, client: client, db: db, logger: logger,
+		store: store, aggregator: aggregator, detector: detector}
+}
+
+// Run bootstraps and starts the main loop. Blocks until ctx is cancelled.
+func (b *Bot) Run(ctx context.Context) {
+	b.logger.Info().Msg("sidewaysbot: loading instruments")
+
+	instruments, err := b.client.GetInstruments(ctx)
+	if err != nil {
+		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to load instruments")
+	}
+
+	tickers, err := b.client.GetTickers(ctx, []string{}, exchange.CategoryLinear)
+	if err != nil {
+		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to load tickers")
+	}
+	turnoverMap := make(map[string]decimal.Decimal, len(tickers))
+	for _, t := range tickers {
+		turnoverMap[t.Symbol] = t.Turnover24h
+	}
+
+	filtered := b.filterInstruments(instruments, turnoverMap)
+	b.logger.Info().Int("count", len(filtered)).Msg("sidewaysbot: instruments after filter")
+
+	symbols := make([]string, 0, len(filtered))
+	for sym := range filtered {
+		symbols = append(symbols, sym)
+	}
+
+	b.setLeverageAll(ctx, symbols)
+	b.bootstrapKlines(ctx, symbols)
+
+	positions := NewPositionManager(b.cfg.MaxPositions)
+	repo := NewPositionRepo(b.db)
+	b.engine = NewEngine(b.cfg, b.client, filtered, b.detector, positions, repo, b.logger)
+
+	trades, err := b.client.SubscribeTrades(ctx, symbols, exchange.CategoryLinear)
+	if err != nil {
+		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to subscribe to trades")
+	}
+
+	b.logger.Info().Msg("sidewaysbot: running")
+	for {
+		select {
+		case <-ctx.Done():
+			b.logger.Info().Msg("sidewaysbot: shutdown")
+			return
+		case trade, ok := <-trades:
+			if !ok {
+				b.logger.Warn().Msg("sidewaysbot: trades channel closed")
+				return
+			}
+			b.aggregator.Process(trade)
+			b.engine.ProcessTrade(ctx, trade)
+		}
+	}
+}
+
+func (b *Bot) filterInstruments(
+	instruments map[string]exchange.Instrument,
+	turnover map[string]decimal.Decimal,
+) map[string]exchange.Instrument {
+	minAge := time.Now().AddDate(0, 0, -b.cfg.MinListingAgeDays)
+	minTurnover := decimal.NewFromFloat(b.cfg.MinTurnover24hUSDT)
+	result := make(map[string]exchange.Instrument)
+	for sym, inst := range instruments {
+		if inst.LaunchTime.IsZero() || inst.LaunchTime.After(minAge) {
+			continue
+		}
+		if t, ok := turnover[sym]; !ok || t.LessThan(minTurnover) {
+			continue
+		}
+		result[sym] = inst
+	}
+	return result
+}
+
+func (b *Bot) setLeverageAll(ctx context.Context, symbols []string) {
+	for _, sym := range symbols {
+		if err := b.client.SetLeverage(ctx, sym, b.cfg.Leverage); err != nil {
+			b.logger.Warn().Err(err).Str("symbol", sym).Msg("sidewaysbot: set leverage failed")
+		}
+	}
+}
+
+func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
+	const maxWorkers = 10
+	sem := make(chan struct{}, maxWorkers)
+	var wg sync.WaitGroup
+
+	b.logger.Info().Int("symbols", len(symbols)).Msg("sidewaysbot: bootstrapping klines")
+	for _, sym := range symbols {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(s string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			candles, err := b.client.GetKlines(ctx, s, b.cfg.KlineInterval, b.cfg.KlineLimit)
+			if err != nil {
+				b.logger.Warn().Err(err).Str("symbol", s).Msg("sidewaysbot: kline bootstrap failed")
+				return
+			}
+			b.store.Seed(s, candles)
+			b.detector.Evaluate(s)
+		}(sym)
+		time.Sleep(60 * time.Millisecond) // ~10 req/sec
+	}
+	wg.Wait()
+	b.logger.Info().Msg("sidewaysbot: bootstrap complete")
+}
