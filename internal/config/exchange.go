@@ -57,6 +57,22 @@ const (
 	OrderModeMarket OrderMode = "market"
 )
 
+// SidewaysBotConfig contains configuration for the sideways-market trading bot.
+type SidewaysBotConfig struct {
+	MaxPositions       int     `yaml:"max_positions"`
+	PositionSizeUSDT   float64 `yaml:"position_size_usdt"`
+	TakeProfitPct      float64 `yaml:"take_profit_pct"`
+	StopLossPct        float64 `yaml:"stop_loss_pct"`
+	KlineInterval      int     `yaml:"kline_interval"`       // candle size in minutes
+	KlineLimit         int     `yaml:"kline_limit"`          // candles loaded at bootstrap
+	MinTurnover24hUSDT float64 `yaml:"min_turnover_24h_usdt"`
+	MinListingAgeDays  int     `yaml:"min_listing_age_days"`
+	BBPeriod           int     `yaml:"bb_period"`
+	BBWidthThreshold   float64 `yaml:"bb_width_threshold"`
+	EntryZonePct       float64 `yaml:"entry_zone_pct"`
+	Leverage           int64   `yaml:"leverage"`
+}
+
 // ArbitrageBotConfig contains configuration for arbitration bot.
 type ArbitrageBotConfig struct {
 	MaxAgeMs                int64     `yaml:"max_age_ms"`
@@ -95,4 +111,5 @@ type ExchangeConfig struct {
 	Bot             BotConfig             `yaml:"bot"`
 	ArbitrageBot    ArbitrageBotConfig    `yaml:"arbitration_bot"`
 	ManipulationBot ManipulationBotConfig `yaml:"manipulation_bot"`
+	SidewaysBot     SidewaysBotConfig     `yaml:"sideways_bot"`
 }
