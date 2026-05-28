@@ -47,6 +47,10 @@ func NewBot(cfg config.SidewaysBotConfig, client *bybit.Client, db *gorm.DB, log
 		logger.Fatal().Int64("leverage", cfg.Leverage).Msg("❌ leverage must be > 0")
 	case cfg.EntryZonePct <= 0 || cfg.EntryZonePct >= 1.0:
 		logger.Fatal().Float64("entry_zone_pct", cfg.EntryZonePct).Msg("❌ entry_zone_pct must be in (0, 1.0)")
+	case cfg.StopLossPct <= 0:
+		logger.Fatal().Float64("stop_loss_pct", cfg.StopLossPct).Msg("❌ stop_loss_pct must be > 0")
+	case cfg.OrderErrorCooldown < 0:
+		logger.Fatal().Int("order_error_cooldown", cfg.OrderErrorCooldown).Msg("❌ order_error_cooldown must be >= 0")
 	}
 
 	store := NewCandleStore(cfg.KlineLimit + 10)

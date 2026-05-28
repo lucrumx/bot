@@ -48,10 +48,10 @@ func BollingerBands(candles []exchange.Candle, period int) (BollingerBandsResult
 	upper := sma.Add(two.Mul(stddev))
 	lower := sma.Sub(two.Mul(stddev))
 
-	var width decimal.Decimal
-	if sma.IsPositive() {
-		width = upper.Sub(lower).Div(sma)
+	if !sma.IsPositive() {
+		return BollingerBandsResult{}, fmt.Errorf("BollingerBands: SMA is non-positive (%s) — likely malformed price data", sma)
 	}
+	width := upper.Sub(lower).Div(sma)
 	return BollingerBandsResult{Upper: upper, Middle: sma, Lower: lower, Width: width}, nil
 }
 

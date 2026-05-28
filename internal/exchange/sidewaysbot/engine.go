@@ -165,6 +165,9 @@ func (e *Engine) calcQty(symbol string, price decimal.Decimal) (decimal.Decimal,
 		contractSize = decimal.NewFromInt(1)
 	}
 	step := inst.VolStep.Mul(contractSize)
+	if !step.IsPositive() {
+		return decimal.Zero, fmt.Errorf("invalid VolStep %s for %s — cannot size position", inst.VolStep, symbol)
+	}
 	rawCoins := decimal.NewFromFloat(e.cfg.PositionSizeUSDT).Div(price)
 	qty := rawCoins.Div(step).Floor().Mul(step)
 	if qty.LessThan(inst.MinVol) {
@@ -269,7 +272,12 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		Str("sl", sl.StringFixed(6)).
 		Str("bb_lower", state.LowerBB.StringFixed(6)).
 		Str("bb_upper", state.UpperBB.StringFixed(6)).
-		Str("bb_width_pct", state.UpperBB.Sub(state.LowerBB).Div(state.MidBB).Mul(decimal.NewFromInt(100)).StringFixed(2)).
+		Str("bb_width_pct", func() string {
+			if !state.MidBB.IsPositive() {
+				return "?"
+			}
+			return state.UpperBB.Sub(state.LowerBB).Div(state.MidBB).Mul(decimal.NewFromInt(100)).StringFixed(2)
+		}()).
 		Msg(icon + " position opened")
 }
 
