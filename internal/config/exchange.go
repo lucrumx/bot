@@ -73,6 +73,7 @@ type SidewaysBotConfig struct {
 	Leverage           int64   `yaml:"leverage"`
 	MinOrderValueUSDT  float64 `yaml:"min_order_value_usdt"` // ByBit requires >= 5 USDT
 	OrderErrorCooldown int     `yaml:"order_error_cooldown"` // seconds to blacklist symbol after order error
+	MaxSMASlopePct     float64 `yaml:"max_sma_slope_pct"`    // max allowed drift between first/second half SMA (%)
 }
 
 // ArbitrageBotConfig contains configuration for arbitration bot.
