@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -57,6 +59,7 @@ func (c *Client) GetInstruments(ctx context.Context) (map[string]exchange.Instru
 			UpperFundingRate string `json:"upperFundingRate"`
 			LowerFundingRate string `json:"lowerFundingRate"`
 			IsPreListing     bool   `json:"isPreListing"`
+			LaunchTime       string `json:"launchTime"`
 		} `json:"list"`
 	}]
 
@@ -116,6 +119,12 @@ func (c *Client) GetInstruments(ctx context.Context) (map[string]exchange.Instru
 			return nil, fmt.Errorf("ByBit GetInstruments: invalid upperFundingRate for %s: %w", item.Symbol, err)
 		}
 
+		launchTimeMs, err := strconv.ParseInt(item.LaunchTime, 10, 64)
+		if err != nil || launchTimeMs == 0 {
+			skippedStatus++
+			continue
+		}
+
 		result[item.Symbol] = exchange.Instrument{
 			Symbol:           item.Symbol,
 			BaseCoin:         item.BaseCoin,
@@ -126,6 +135,7 @@ func (c *Client) GetInstruments(ctx context.Context) (map[string]exchange.Instru
 			FundingInterval:  item.FundingInterval,
 			LowerFundingRate: lowerFundingRate,
 			UpperFundingRate: upperFundingRate,
+			LaunchTime:       time.UnixMilli(launchTimeMs),
 		}
 	}
 
