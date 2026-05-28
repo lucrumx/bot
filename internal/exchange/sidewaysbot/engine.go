@@ -51,11 +51,6 @@ func NewEngine(
 	repo positionStore,
 	logger zerolog.Logger,
 ) *Engine {
-	cooldown := cfg.OrderErrorCooldown
-	if cooldown == 0 {
-		cooldown = 300
-	}
-	_ = cooldown
 	return &Engine{
 		cfg:         cfg,
 		client:      client,
@@ -71,6 +66,9 @@ func NewEngine(
 // ProcessTrade checks entry and TP/SL for a single trade tick.
 func (e *Engine) ProcessTrade(ctx context.Context, trade exchange.Trade) {
 	price := decimal.NewFromFloat(trade.Price)
+	if !price.IsPositive() {
+		return // discard malformed tick
+	}
 
 	if pos, ok := e.positions.Find(trade.Symbol); ok {
 		e.checkTPSL(ctx, pos, price)
@@ -127,6 +125,12 @@ func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string
 	if e.cfg.EntryZonePct >= 1.0 {
 		e.logger.Error().Float64("entry_zone_pct", e.cfg.EntryZonePct).
 			Msg("❌ entry_zone_pct must be < 1.0 — check config")
+		return "", decimal.Zero, decimal.Zero, false
+	}
+	// Guard: zero TP means position closes on the very next tick at break-even.
+	if e.cfg.TakeProfitPct <= 0 {
+		e.logger.Error().Float64("take_profit_pct", e.cfg.TakeProfitPct).
+			Msg("❌ take_profit_pct must be > 0 — check config")
 		return "", decimal.Zero, decimal.Zero, false
 	}
 
@@ -311,7 +315,12 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 		e.logger.Error().Err(err).Str("symbol", pos.Symbol).Msg("sidewaysbot: close order failed, retrying")
 		closeOrder.ID = uuid.New()
 		if err2 := e.client.CloseOrder(ctx, closeOrder); err2 != nil {
-			e.logger.Error().Err(err2).Str("symbol", pos.Symbol).Msg("sidewaysbot: close order retry failed")
+			e.logger.Error().Err(err2).Str("symbol", pos.Symbol).
+				Msg("❌ close order retry failed — evicting from memory and blacklisting for manual check")
+			// Evict from memory to stop the infinite TP/SL retry loop on every tick.
+			// The position may be open on the exchange — requires manual intervention.
+			e.positions.Remove(pos.Symbol)
+			e.blacklistSymbol(pos.Symbol)
 			return
 		}
 	}

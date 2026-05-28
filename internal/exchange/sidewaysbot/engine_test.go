@@ -53,11 +53,13 @@ func (m *mockPositionStore) UpdateClosed(id uuid.UUID, _ decimal.Decimal, _ stri
 
 func defaultCfg() config.SidewaysBotConfig {
 	return config.SidewaysBotConfig{
-		PositionSizeUSDT: 100,
-		StopLossPct:      1.5,
-		EntryZonePct:     0.25,
-		MaxPositions:     3,
-		Leverage:         1,
+		PositionSizeUSDT:  100,
+		TakeProfitPct:     2.0,
+		StopLossPct:       1.5,
+		EntryZonePct:      0.25,
+		MaxPositions:      3,
+		Leverage:          1,
+		MinOrderValueUSDT: 5.0,
 	}
 }
 

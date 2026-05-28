@@ -20,6 +20,9 @@ type BollingerBandsResult struct {
 // BollingerBands computes Bollinger Bands using the last `period` closes from candles.
 // Requires len(candles) >= period.
 func BollingerBands(candles []exchange.Candle, period int) (BollingerBandsResult, error) {
+	if period <= 0 {
+		return BollingerBandsResult{}, fmt.Errorf("BollingerBands: period must be > 0, got %d", period)
+	}
 	if len(candles) < period {
 		return BollingerBandsResult{}, fmt.Errorf("BollingerBands: need %d candles, got %d", period, len(candles))
 	}

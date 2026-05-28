@@ -67,6 +67,10 @@ func (b *Bot) Run(ctx context.Context) {
 
 	filtered := b.filterInstruments(instruments, turnoverMap)
 	b.logger.Info().Int("count", len(filtered)).Msg("📋 instruments after filter")
+	if len(filtered) == 0 {
+		b.logger.Fatal().Msg("❌ no instruments passed filter — check min_turnover_24h_usdt and min_listing_age_days in config")
+		return
+	}
 
 	symbols := make([]string, 0, len(filtered))
 	for sym := range filtered {
