@@ -103,9 +103,15 @@ func (e *Engine) calcQty(symbol string, price decimal.Decimal) (decimal.Decimal,
 	if !ok {
 		return decimal.Zero, fmt.Errorf("no instrument data for %s", symbol)
 	}
-	raw := decimal.NewFromFloat(e.cfg.PositionSizeUSDT).Div(price)
-	steps := raw.Div(inst.VolStep).Floor()
-	qty := steps.Mul(inst.VolStep)
+	contractSize := inst.ContractSize
+	if !contractSize.IsPositive() {
+		contractSize = decimal.NewFromInt(1)
+	}
+	// step is in contracts (VolStep * ContractSize gives coin-equivalent step).
+	// For ByBit linear perps ContractSize=1, but use it explicitly for correctness.
+	step := inst.VolStep.Mul(contractSize)
+	rawCoins := decimal.NewFromFloat(e.cfg.PositionSizeUSDT).Div(price)
+	qty := rawCoins.Div(step).Floor().Mul(step)
 	if qty.LessThan(inst.MinVol) {
 		return decimal.Zero, fmt.Errorf("qty %s < minVol %s for %s", qty, inst.MinVol, symbol)
 	}
