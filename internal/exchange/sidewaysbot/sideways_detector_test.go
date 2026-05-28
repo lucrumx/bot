@@ -11,9 +11,9 @@ import (
 )
 
 func TestSidewaysDetector_IdentifiesSideways(t *testing.T) {
-	cfg := config.SidewaysBotConfig{BBPeriod: 5, BBWidthThreshold: 0.05}
+	// KlineLimit=6: load 6 candles, BB period=6
+	cfg := config.SidewaysBotConfig{KlineLimit: 6, BBWidthThreshold: 0.05}
 	store := NewCandleStore(20)
-	// 6 flat candles → zero BB width → sideways
 	for _, c := range makeFlatCandles(6, 100.0) {
 		store.Append("BTCUSDT", c)
 	}
@@ -24,13 +24,13 @@ func TestSidewaysDetector_IdentifiesSideways(t *testing.T) {
 	state, ok := d.State("BTCUSDT")
 	require.True(t, ok)
 	assert.True(t, state.IsSideways)
-	assert.NotNil(t, state.MidBB)
+	assert.True(t, state.UpperBB.GreaterThanOrEqual(state.LowerBB))
 }
 
 func TestSidewaysDetector_TrendingNotSideways(t *testing.T) {
-	cfg := config.SidewaysBotConfig{BBPeriod: 5, BBWidthThreshold: 0.01}
+	// 6 candles trending sharply up → wide BB over the full window
+	cfg := config.SidewaysBotConfig{KlineLimit: 6, BBWidthThreshold: 0.01}
 	store := NewCandleStore(20)
-	// candles trending sharply up → wide BB
 	for i := 0; i < 6; i++ {
 		store.Append("BTCUSDT", makeFlatCandles(1, float64(100+i*20))[0])
 	}
@@ -44,7 +44,8 @@ func TestSidewaysDetector_TrendingNotSideways(t *testing.T) {
 }
 
 func TestSidewaysDetector_NotEnoughCandles(t *testing.T) {
-	cfg := config.SidewaysBotConfig{BBPeriod: 20, BBWidthThreshold: 0.04}
+	// KlineLimit=20 but only 1 candle in store → BollingerBands fails → not sideways
+	cfg := config.SidewaysBotConfig{KlineLimit: 20, BBWidthThreshold: 0.04}
 	store := NewCandleStore(30)
 	store.Append("BTCUSDT", makeFlatCandles(1, 100.0)[0])
 

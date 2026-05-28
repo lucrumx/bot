@@ -67,7 +67,6 @@ type SidewaysBotConfig struct {
 	KlineLimit         int     `yaml:"kline_limit"`          // candles loaded at bootstrap
 	MinTurnover24hUSDT float64 `yaml:"min_turnover_24h_usdt"`
 	MinListingAgeDays  int     `yaml:"min_listing_age_days"`
-	BBPeriod           int     `yaml:"bb_period"`
 	BBWidthThreshold   float64 `yaml:"bb_width_threshold"`
 	EntryZonePct       float64 `yaml:"entry_zone_pct"`
 	Leverage           int64   `yaml:"leverage"`
