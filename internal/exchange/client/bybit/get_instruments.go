@@ -12,7 +12,7 @@ import (
 	"github.com/lucrumx/bot/internal/exchange"
 )
 
-// GetInstruments retrieves contract specifications for all linear instruments from ByBit.
+// GetInstruments retrieves contract specifications for all linear instruments from ByBit {[symbol] => data}.
 func (c *Client) GetInstruments(ctx context.Context) (map[string]exchange.Instrument, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v5/market/instruments-info", nil)
 	if err != nil {
@@ -41,15 +41,22 @@ func (c *Client) GetInstruments(ctx context.Context) (map[string]exchange.Instru
 
 	var raw response[struct {
 		List []struct {
-			Symbol        string `json:"symbol"`
-			Status        string `json:"status"` // PreLaunch / Trading / Delivering / Closed
-			LotSizeFilter struct {
+			Symbol          string `json:"symbol"`
+			BaseCoin        string `json:"baseCoin"`
+			ContractType    string `json:"contractType"`
+			Status          string `json:"status"` // PreLaunch / Trading / Delivering / Closed
+			SettleCoin      string `json:"settleCoin"`
+			FundingInterval int    `json:"fundingInterval"`
+			LotSizeFilter   struct {
 				QtyStep     string `json:"qtyStep"`
 				MinOrderQty string `json:"minOrderQty"`
 			} `json:"lotSizeFilter"`
 			PriceFilter struct {
 				TickSize string `json:"tickSize"`
 			} `json:"priceFilter"`
+			UpperFundingRate string `json:"upperFundingRate"`
+			LowerFundingRate string `json:"lowerFundingRate"`
+			IsPreListing     bool   `json:"isPreListing"`
 		} `json:"list"`
 	}]
 
@@ -71,6 +78,22 @@ func (c *Client) GetInstruments(ctx context.Context) (map[string]exchange.Instru
 			skippedStatus++
 			continue
 		}
+
+		if item.IsPreListing {
+			skippedStatus++
+			continue
+		}
+
+		if item.SettleCoin != "USDT" {
+			skippedStatus++
+			continue
+		}
+
+		if item.ContractType != "LinearPerpetual" {
+			skippedStatus++
+			continue
+		}
+
 		volStep, err := decimal.NewFromString(item.LotSizeFilter.QtyStep)
 		if err != nil {
 			return nil, fmt.Errorf("ByBit GetInstruments: invalid qtyStep for %s: %w", item.Symbol, err)
@@ -83,12 +106,26 @@ func (c *Client) GetInstruments(ctx context.Context) (map[string]exchange.Instru
 		if err != nil {
 			return nil, fmt.Errorf("ByBit GetInstruments: invalid tickSize for %s: %w", item.Symbol, err)
 		}
+
+		lowerFundingRate, err := decimal.NewFromString(item.LowerFundingRate)
+		if err != nil {
+			return nil, fmt.Errorf("ByBit GetInstruments: invalid lowerFundingRate for %s: %w", item.Symbol, err)
+		}
+		upperFundingRate, err := decimal.NewFromString(item.UpperFundingRate)
+		if err != nil {
+			return nil, fmt.Errorf("ByBit GetInstruments: invalid upperFundingRate for %s: %w", item.Symbol, err)
+		}
+
 		result[item.Symbol] = exchange.Instrument{
-			Symbol:       item.Symbol,
-			VolStep:      volStep,
-			MinVol:       minVol,
-			PriceStep:    priceStep,
-			ContractSize: decimal.NewFromInt(1),
+			Symbol:           item.Symbol,
+			BaseCoin:         item.BaseCoin,
+			VolStep:          volStep,
+			MinVol:           minVol,
+			PriceStep:        priceStep,
+			ContractSize:     decimal.NewFromInt(1),
+			FundingInterval:  item.FundingInterval,
+			LowerFundingRate: lowerFundingRate,
+			UpperFundingRate: upperFundingRate,
 		}
 	}
 

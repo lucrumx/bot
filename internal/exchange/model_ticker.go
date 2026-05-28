@@ -1,6 +1,10 @@
 package exchange
 
-import "github.com/shopspring/decimal"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 // Ticker represents market data for a specific trading instrument or asset.
 type Ticker struct {
@@ -43,4 +47,8 @@ type Ticker struct {
 	// TODO Add this fields. They present in bingx get ticker response and should be analog in others
 	// MakerFeeRate      float64 `json:"makerFeeRate"`
 	//	TakerFeeRate      float64 `json:"takerFeeRate"`
+
+	FundingRate decimal.Decimal
+
+	NextFundingTime time.Time
 }
