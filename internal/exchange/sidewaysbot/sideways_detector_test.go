@@ -3,6 +3,7 @@ package sidewaysbot
 import (
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,7 +18,7 @@ func TestSidewaysDetector_IdentifiesSideways(t *testing.T) {
 		store.Append("BTCUSDT", c)
 	}
 
-	d := NewSidewaysDetector(cfg, store)
+	d := NewSidewaysDetector(cfg, store, zerolog.Nop())
 	d.Evaluate("BTCUSDT")
 
 	state, ok := d.State("BTCUSDT")
@@ -34,7 +35,7 @@ func TestSidewaysDetector_TrendingNotSideways(t *testing.T) {
 		store.Append("BTCUSDT", makeFlatCandles(1, float64(100+i*20))[0])
 	}
 
-	d := NewSidewaysDetector(cfg, store)
+	d := NewSidewaysDetector(cfg, store, zerolog.Nop())
 	d.Evaluate("BTCUSDT")
 
 	state, ok := d.State("BTCUSDT")
@@ -47,7 +48,7 @@ func TestSidewaysDetector_NotEnoughCandles(t *testing.T) {
 	store := NewCandleStore(30)
 	store.Append("BTCUSDT", makeFlatCandles(1, 100.0)[0])
 
-	d := NewSidewaysDetector(cfg, store)
+	d := NewSidewaysDetector(cfg, store, zerolog.Nop())
 	d.Evaluate("BTCUSDT") // must not panic
 
 	state, ok := d.State("BTCUSDT")

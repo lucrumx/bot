@@ -71,6 +71,8 @@ type SidewaysBotConfig struct {
 	BBWidthThreshold   float64 `yaml:"bb_width_threshold"`
 	EntryZonePct       float64 `yaml:"entry_zone_pct"`
 	Leverage           int64   `yaml:"leverage"`
+	MinOrderValueUSDT  float64 `yaml:"min_order_value_usdt"` // ByBit requires >= 5 USDT
+	OrderErrorCooldown int     `yaml:"order_error_cooldown"` // seconds to blacklist symbol after order error
 }
 
 // ArbitrageBotConfig contains configuration for arbitration bot.

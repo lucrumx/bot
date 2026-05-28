@@ -29,7 +29,7 @@ type Bot struct {
 // NewBot constructs all components.
 func NewBot(cfg config.SidewaysBotConfig, client *bybit.Client, db *gorm.DB, logger zerolog.Logger) *Bot {
 	store := NewCandleStore(cfg.KlineLimit + 10)
-	detector := NewSidewaysDetector(cfg, store)
+	detector := NewSidewaysDetector(cfg, store, logger)
 	aggregator := NewCandleAggregator(
 		time.Duration(cfg.KlineInterval)*time.Minute,
 		func(symbol string, candle exchange.Candle) {
@@ -134,16 +134,45 @@ func (b *Bot) setLeverageAll(ctx context.Context, symbols []string) {
 
 func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 	const maxWorkers = 10
+	total := len(symbols)
 	sem := make(chan struct{}, maxWorkers)
 	var wg sync.WaitGroup
+	var done sync.WaitGroup // for progress counter
+	var mu sync.Mutex
+	completed := 0
 
-	b.logger.Info().Int("symbols", len(symbols)).Msg("sidewaysbot: bootstrapping klines")
+	b.logger.Info().Int("symbols", total).Int("candles_per_symbol", b.cfg.KlineLimit).
+		Int("interval_min", b.cfg.KlineInterval).
+		Msg("sidewaysbot: bootstrapping klines")
+
+	done.Add(1)
+	go func() {
+		defer done.Done()
+		for {
+			mu.Lock()
+			n := completed
+			mu.Unlock()
+			if n >= total {
+				return
+			}
+			if n > 0 && n%50 == 0 {
+				b.logger.Info().Msgf("sidewaysbot: kline bootstrap progress %d/%d", n, total)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	}()
+
 	for _, sym := range symbols {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(s string) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer func() {
+				mu.Lock()
+				completed++
+				mu.Unlock()
+			}()
 			candles, err := b.client.GetKlines(ctx, s, b.cfg.KlineInterval, b.cfg.KlineLimit)
 			if err != nil {
 				b.logger.Warn().Err(err).Str("symbol", s).Msg("sidewaysbot: kline bootstrap failed")
@@ -155,5 +184,20 @@ func (b *Bot) bootstrapKlines(ctx context.Context, symbols []string) {
 		time.Sleep(60 * time.Millisecond) // ~10 req/sec
 	}
 	wg.Wait()
-	b.logger.Info().Msg("sidewaysbot: bootstrap complete")
+	mu.Lock()
+	completed = total
+	mu.Unlock()
+	done.Wait()
+
+	// Count how many symbols already look sideways after bootstrap.
+	sidewaysCount := 0
+	for _, sym := range symbols {
+		if s, ok := b.detector.State(sym); ok && s.IsSideways {
+			sidewaysCount++
+		}
+	}
+	b.logger.Info().
+		Int("total", total).
+		Int("sideways_found", sidewaysCount).
+		Msg("sidewaysbot: bootstrap complete")
 }

@@ -3,6 +3,8 @@ package sidewaysbot
 import (
 	"context"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
@@ -34,6 +36,9 @@ type Engine struct {
 	positions   *PositionManager
 	repo        positionStore
 	logger      zerolog.Logger
+
+	blMu      sync.Mutex
+	blacklist map[string]time.Time // symbol → blacklisted until
 }
 
 // NewEngine creates an Engine.
@@ -46,6 +51,11 @@ func NewEngine(
 	repo positionStore,
 	logger zerolog.Logger,
 ) *Engine {
+	cooldown := cfg.OrderErrorCooldown
+	if cooldown == 0 {
+		cooldown = 300
+	}
+	_ = cooldown
 	return &Engine{
 		cfg:         cfg,
 		client:      client,
@@ -54,6 +64,7 @@ func NewEngine(
 		positions:   positions,
 		repo:        repo,
 		logger:      logger,
+		blacklist:   make(map[string]time.Time),
 	}
 }
 
@@ -66,6 +77,10 @@ func (e *Engine) ProcessTrade(ctx context.Context, trade exchange.Trade) {
 		return
 	}
 
+	if e.isBlacklisted(trade.Symbol) {
+		return
+	}
+
 	state, ok := e.detector.State(trade.Symbol)
 	if !ok || !state.IsSideways || e.positions.Full() {
 		return
@@ -75,7 +90,35 @@ func (e *Engine) ProcessTrade(ctx context.Context, trade exchange.Trade) {
 	if !ok {
 		return
 	}
-	e.openPosition(ctx, trade.Symbol, side, price, tp, sl)
+	e.openPosition(ctx, trade.Symbol, side, price, tp, sl, state)
+}
+
+func (e *Engine) isBlacklisted(symbol string) bool {
+	e.blMu.Lock()
+	defer e.blMu.Unlock()
+	until, ok := e.blacklist[symbol]
+	if !ok {
+		return false
+	}
+	if time.Now().After(until) {
+		delete(e.blacklist, symbol)
+		return false
+	}
+	return true
+}
+
+func (e *Engine) blacklistSymbol(symbol string) {
+	cooldown := e.cfg.OrderErrorCooldown
+	if cooldown == 0 {
+		cooldown = 300
+	}
+	e.blMu.Lock()
+	e.blacklist[symbol] = time.Now().Add(time.Duration(cooldown) * time.Second)
+	e.blMu.Unlock()
+	e.logger.Warn().
+		Str("symbol", symbol).
+		Int("cooldown_sec", cooldown).
+		Msg("sidewaysbot: symbol blacklisted after order error")
 }
 
 func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string, decimal.Decimal, decimal.Decimal, bool) {
@@ -107,21 +150,29 @@ func (e *Engine) calcQty(symbol string, price decimal.Decimal) (decimal.Decimal,
 	if !contractSize.IsPositive() {
 		contractSize = decimal.NewFromInt(1)
 	}
-	// step is in contracts (VolStep * ContractSize gives coin-equivalent step).
-	// For ByBit linear perps ContractSize=1, but use it explicitly for correctness.
 	step := inst.VolStep.Mul(contractSize)
 	rawCoins := decimal.NewFromFloat(e.cfg.PositionSizeUSDT).Div(price)
 	qty := rawCoins.Div(step).Floor().Mul(step)
 	if qty.LessThan(inst.MinVol) {
 		return decimal.Zero, fmt.Errorf("qty %s < minVol %s for %s", qty, inst.MinVol, symbol)
 	}
+	minNotional := decimal.NewFromFloat(e.cfg.MinOrderValueUSDT)
+	if minNotional.IsPositive() {
+		if notional := qty.Mul(price); notional.LessThan(minNotional) {
+			return decimal.Zero, fmt.Errorf(
+				"notional %s USDT < minimum %.0f USDT for %s (increase position_size_usdt)",
+				notional.StringFixed(2), e.cfg.MinOrderValueUSDT, symbol,
+			)
+		}
+	}
 	return qty, nil
 }
 
-func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, tp, sl decimal.Decimal) {
+func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, tp, sl decimal.Decimal, state SidewaysState) {
 	qty, err := e.calcQty(symbol, price)
 	if err != nil {
-		e.logger.Error().Err(err).Str("symbol", symbol).Msg("sidewaysbot: cannot calculate qty")
+		e.logger.Warn().Err(err).Str("symbol", symbol).Msg("sidewaysbot: skipping entry — qty check failed")
+		e.blacklistSymbol(symbol)
 		return
 	}
 
@@ -141,6 +192,7 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 
 	if err := e.client.CreateOrder(ctx, order); err != nil {
 		e.logger.Error().Err(err).Str("symbol", symbol).Msg("sidewaysbot: failed to open position")
+		e.blacklistSymbol(symbol)
 		return
 	}
 
@@ -171,8 +223,15 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 	})
 
 	e.logger.Info().
-		Str("symbol", symbol).Str("side", side).
-		Str("price", price.String()).Str("tp", tp.String()).Str("sl", sl.String()).
+		Str("symbol", symbol).
+		Str("side", side).
+		Str("entry_price", price.StringFixed(6)).
+		Str("qty", qty.String()).
+		Str("tp", tp.StringFixed(6)).
+		Str("sl", sl.StringFixed(6)).
+		Str("bb_lower", state.LowerBB.StringFixed(6)).
+		Str("bb_upper", state.UpperBB.StringFixed(6)).
+		Str("bb_width_pct", state.UpperBB.Sub(state.LowerBB).Div(state.MidBB).Mul(decimal.NewFromInt(100)).StringFixed(2)).
 		Msg("sidewaysbot: position opened")
 }
 
@@ -210,8 +269,6 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 
 	if err := e.client.CloseOrder(ctx, closeOrder); err != nil {
 		e.logger.Error().Err(err).Str("symbol", pos.Symbol).Msg("sidewaysbot: close order failed, retrying")
-		// New ID so ByBit doesn't reject as duplicate orderLinkId if the first attempt
-		// actually reached the exchange but the HTTP response was lost.
 		closeOrder.ID = uuid.New()
 		if err2 := e.client.CloseOrder(ctx, closeOrder); err2 != nil {
 			e.logger.Error().Err(err2).Str("symbol", pos.Symbol).Msg("sidewaysbot: close order retry failed")
@@ -225,7 +282,18 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 
 	e.positions.Remove(pos.Symbol)
 
+	pnlPct := price.Sub(pos.TP).Div(pos.TP).Mul(decimal.NewFromInt(100))
+	if pos.Side == "LONG" {
+		pnlPct = price.Sub(pos.SL).Div(pos.SL).Mul(decimal.NewFromInt(100))
+	}
+	_ = pnlPct
+
 	e.logger.Info().
-		Str("symbol", pos.Symbol).Str("status", status).Str("price", price.String()).
+		Str("symbol", pos.Symbol).
+		Str("side", pos.Side).
+		Str("status", status).
+		Str("close_price", price.StringFixed(6)).
+		Str("tp", pos.TP.StringFixed(6)).
+		Str("sl", pos.SL.StringFixed(6)).
 		Msg("sidewaysbot: position closed")
 }

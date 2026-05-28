@@ -77,7 +77,7 @@ func TestEngine_OpenLongOnLowerEntry(t *testing.T) {
 	client := &mockTradeClient{}
 	store := &mockPositionStore{}
 	pm := NewPositionManager(3)
-	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10))
+	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10), zerolog.Nop())
 
 	e := NewEngine(defaultCfg(), client, testInstruments(), detector, pm, store, zerolog.Nop())
 
@@ -102,7 +102,7 @@ func TestEngine_OpenShortOnUpperEntry(t *testing.T) {
 	client := &mockTradeClient{}
 	store := &mockPositionStore{}
 	pm := NewPositionManager(3)
-	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10))
+	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10), zerolog.Nop())
 
 	e := NewEngine(defaultCfg(), client, testInstruments(), detector, pm, store, zerolog.Nop())
 	detector.states["BTCUSDT"] = SidewaysState{
@@ -123,7 +123,7 @@ func TestEngine_NoEntryWhenMaxPositionsReached(t *testing.T) {
 	client := &mockTradeClient{}
 	store := &mockPositionStore{}
 	pm := NewPositionManager(0) // max=0 → always full
-	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10))
+	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10), zerolog.Nop())
 
 	e := NewEngine(defaultCfg(), client, testInstruments(), detector, pm, store, zerolog.Nop())
 	detector.states["BTCUSDT"] = SidewaysState{IsSideways: true, LowerBB: decimal.NewFromInt(90), UpperBB: decimal.NewFromInt(110), MidBB: decimal.NewFromInt(100)}
@@ -136,7 +136,7 @@ func TestEngine_ClosesLongOnTP(t *testing.T) {
 	client := &mockTradeClient{}
 	store := &mockPositionStore{}
 	pm := NewPositionManager(3)
-	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10))
+	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10), zerolog.Nop())
 
 	e := NewEngine(defaultCfg(), client, testInstruments(), detector, pm, store, zerolog.Nop())
 
@@ -164,7 +164,7 @@ func TestEngine_ClosesLongOnSL(t *testing.T) {
 	client := &mockTradeClient{}
 	store := &mockPositionStore{}
 	pm := NewPositionManager(3)
-	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10))
+	detector := NewSidewaysDetector(defaultCfg(), NewCandleStore(10), zerolog.Nop())
 
 	e := NewEngine(defaultCfg(), client, testInstruments(), detector, pm, store, zerolog.Nop())
 	dbID := uuid.New()
