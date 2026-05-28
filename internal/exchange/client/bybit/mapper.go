@@ -2,6 +2,8 @@ package bybit
 
 import (
 	"fmt"
+	"strconv"
+	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -47,6 +49,18 @@ func mapTicker(d TickerDTO) (exchange.Ticker, error) {
 	}
 	if t.Turnover24h, err = parseDecimal(d.Turnover24h); err != nil {
 		return t, fmt.Errorf("turnover24h: %w", err)
+	}
+
+	if t.FundingRate, err = parseDecimal(d.FundingRate); err != nil {
+		return t, fmt.Errorf("fundingRate: %w", err)
+	}
+
+	if d.NextFundingTime != "" {
+		nextFundingTime, err := strconv.ParseInt(d.NextFundingTime, 10, 64)
+		if err != nil {
+			return t, fmt.Errorf("NextFundingTime: %w", err)
+		}
+		t.NextFundingTime = time.UnixMilli(nextFundingTime)
 	}
 
 	return t, nil
