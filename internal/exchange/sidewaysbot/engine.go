@@ -141,13 +141,17 @@ func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string
 
 	one := decimal.NewFromInt(1)
 	if price.LessThanOrEqual(state.LowerBB.Add(zone)) {
-		// TP capped at UpperBB — a target beyond the channel can never be reached in a
-		// sideways market and converts mean-reversion into an accidental breakout bet.
 		tp := price.Mul(one.Add(tpBuf))
 		if tp.GreaterThan(state.UpperBB) {
 			tp = state.UpperBB
 		}
 		sl := state.LowerBB.Mul(one.Sub(slBuf))
+		// Invariant: sl < entry < tp. Violated when price dips below LowerBB
+		// (e.g. flash dip to 98 with LowerBB=100 → sl=98.5 > entry=98 → immediate stop).
+		// Reject the signal — out-of-channel ticks invalidate the sideways premise.
+		if !sl.LessThan(price) || !tp.GreaterThan(price) {
+			return "", decimal.Zero, decimal.Zero, false
+		}
 		return "LONG", tp, sl, true
 	}
 	if price.GreaterThanOrEqual(state.UpperBB.Sub(zone)) {
@@ -156,6 +160,10 @@ func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string
 			tp = state.LowerBB
 		}
 		sl := state.UpperBB.Mul(one.Add(slBuf))
+		// Invariant: tp < entry < sl for SHORT.
+		if !sl.GreaterThan(price) || !tp.LessThan(price) {
+			return "", decimal.Zero, decimal.Zero, false
+		}
 		return "SHORT", tp, sl, true
 	}
 	return "", decimal.Zero, decimal.Zero, false
