@@ -122,6 +122,14 @@ func (e *Engine) blacklistSymbol(symbol string) {
 }
 
 func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string, decimal.Decimal, decimal.Decimal, bool) {
+	// Guard: overlapping zones if entry_zone_pct >= 1.0 means every price in the channel
+	// would simultaneously satisfy both LONG and SHORT conditions.
+	if e.cfg.EntryZonePct >= 1.0 {
+		e.logger.Error().Float64("entry_zone_pct", e.cfg.EntryZonePct).
+			Msg("❌ entry_zone_pct must be < 1.0 — check config")
+		return "", decimal.Zero, decimal.Zero, false
+	}
+
 	halfRange := state.UpperBB.Sub(state.LowerBB).Div(decimal.NewFromInt(2))
 	zone := halfRange.Mul(decimal.NewFromFloat(e.cfg.EntryZonePct))
 	tpBuf := decimal.NewFromFloat(e.cfg.TakeProfitPct / 100)
@@ -129,12 +137,20 @@ func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string
 
 	one := decimal.NewFromInt(1)
 	if price.LessThanOrEqual(state.LowerBB.Add(zone)) {
+		// TP capped at UpperBB — a target beyond the channel can never be reached in a
+		// sideways market and converts mean-reversion into an accidental breakout bet.
 		tp := price.Mul(one.Add(tpBuf))
+		if tp.GreaterThan(state.UpperBB) {
+			tp = state.UpperBB
+		}
 		sl := state.LowerBB.Mul(one.Sub(slBuf))
 		return "LONG", tp, sl, true
 	}
 	if price.GreaterThanOrEqual(state.UpperBB.Sub(zone)) {
 		tp := price.Mul(one.Sub(tpBuf))
+		if tp.LessThan(state.LowerBB) {
+			tp = state.LowerBB
+		}
 		sl := state.UpperBB.Mul(one.Add(slBuf))
 		return "SHORT", tp, sl, true
 	}
@@ -206,11 +222,27 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		OpenOrderID: order.ID,
 	}
 	if err := e.repo.Create(dbPos); err != nil {
-		e.logger.Error().Err(err).Str("symbol", symbol).Msg("❌ failed to persist position, skipping")
+		// CRITICAL: order is open on the exchange but we can't record it.
+		// Emergency-close immediately to avoid an untracked position.
+		e.logger.Error().Err(err).Str("symbol", symbol).
+			Msg("❌ DB write failed after order placed — emergency closing position")
+		emergencyOrder := &models.Order{
+			ID:       uuid.New(),
+			Symbol:   symbol,
+			Market:   models.OrderMarketLinear,
+			Side:     orderSide,
+			Type:     models.OrderTypeMarket,
+			Quantity: qty,
+		}
+		if closeErr := e.client.CloseOrder(ctx, emergencyOrder); closeErr != nil {
+			e.logger.Error().Err(closeErr).Str("symbol", symbol).
+				Msg("❌ CRITICAL: emergency close failed — manual intervention required")
+		}
+		e.blacklistSymbol(symbol)
 		return
 	}
 
-	e.positions.Add(&ActivePosition{
+	if !e.positions.Add(&ActivePosition{
 		Symbol:     symbol,
 		Side:       side,
 		OrderSide:  orderSide,
@@ -218,7 +250,13 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		SL:         sl,
 		Quantity:   qty,
 		DBRecordID: dbPos.ID,
-	})
+	}) {
+		// Should not happen (Full() check above), but if it does the DB record is orphaned.
+		e.logger.Error().Str("symbol", symbol).
+			Msg("❌ position manager rejected add — DB record orphaned, blacklisting")
+		e.blacklistSymbol(symbol)
+		return
+	}
 
 	icon := "📈"
 	if side == "SHORT" {
@@ -279,16 +317,15 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 	}
 
 	if err := e.repo.UpdateClosed(pos.DBRecordID, price, status, closeOrder.ID); err != nil {
-		e.logger.Error().Err(err).Str("symbol", pos.Symbol).Msg("sidewaysbot: failed to update closed position")
+		// Exchange position is closed but DB record remains OPEN.
+		// Remove from memory anyway (prevents re-triggering TP/SL), but log prominently.
+		e.logger.Error().Err(err).
+			Str("symbol", pos.Symbol).
+			Str("db_id", pos.DBRecordID.String()).
+			Msg("❌ WARN: DB not updated after close — record stays OPEN in DB, manual fix needed")
 	}
 
 	e.positions.Remove(pos.Symbol)
-
-	pnlPct := price.Sub(pos.TP).Div(pos.TP).Mul(decimal.NewFromInt(100))
-	if pos.Side == "LONG" {
-		pnlPct = price.Sub(pos.SL).Div(pos.SL).Mul(decimal.NewFromInt(100))
-	}
-	_ = pnlPct
 
 	closeIcon := "💰"
 	if status == models.SidewaysPositionStatusClosedSL {
