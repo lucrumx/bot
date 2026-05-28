@@ -81,16 +81,18 @@ func (e *Engine) ProcessTrade(ctx context.Context, trade exchange.Trade) {
 func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string, decimal.Decimal, decimal.Decimal, bool) {
 	halfRange := state.UpperBB.Sub(state.LowerBB).Div(decimal.NewFromInt(2))
 	zone := halfRange.Mul(decimal.NewFromFloat(e.cfg.EntryZonePct))
+	tpBuf := decimal.NewFromFloat(e.cfg.TakeProfitPct / 100)
 	slBuf := decimal.NewFromFloat(e.cfg.StopLossPct / 100)
 
+	one := decimal.NewFromInt(1)
 	if price.LessThanOrEqual(state.LowerBB.Add(zone)) {
-		tp := state.UpperBB
-		sl := state.LowerBB.Mul(decimal.NewFromInt(1).Sub(slBuf))
+		tp := price.Mul(one.Add(tpBuf))
+		sl := state.LowerBB.Mul(one.Sub(slBuf))
 		return "LONG", tp, sl, true
 	}
 	if price.GreaterThanOrEqual(state.UpperBB.Sub(zone)) {
-		tp := state.LowerBB
-		sl := state.UpperBB.Mul(decimal.NewFromInt(1).Add(slBuf))
+		tp := price.Mul(one.Sub(tpBuf))
+		sl := state.UpperBB.Mul(one.Add(slBuf))
 		return "SHORT", tp, sl, true
 	}
 	return "", decimal.Zero, decimal.Zero, false
@@ -148,7 +150,8 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		OpenOrderID: order.ID,
 	}
 	if err := e.repo.Create(dbPos); err != nil {
-		e.logger.Error().Err(err).Str("symbol", symbol).Msg("sidewaysbot: failed to persist position")
+		e.logger.Error().Err(err).Str("symbol", symbol).Msg("sidewaysbot: failed to persist position, skipping")
+		return
 	}
 
 	e.positions.Add(&ActivePosition{
@@ -201,6 +204,9 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 
 	if err := e.client.CloseOrder(ctx, closeOrder); err != nil {
 		e.logger.Error().Err(err).Str("symbol", pos.Symbol).Msg("sidewaysbot: close order failed, retrying")
+		// New ID so ByBit doesn't reject as duplicate orderLinkId if the first attempt
+		// actually reached the exchange but the HTTP response was lost.
+		closeOrder.ID = uuid.New()
 		if err2 := e.client.CloseOrder(ctx, closeOrder); err2 != nil {
 			e.logger.Error().Err(err2).Str("symbol", pos.Symbol).Msg("sidewaysbot: close order retry failed")
 			return

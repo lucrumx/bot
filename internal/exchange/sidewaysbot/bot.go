@@ -47,11 +47,17 @@ func (b *Bot) Run(ctx context.Context) {
 
 	instruments, err := b.client.GetInstruments(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to load instruments")
 	}
 
 	tickers, err := b.client.GetTickers(ctx, []string{}, exchange.CategoryLinear)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to load tickers")
 	}
 	turnoverMap := make(map[string]decimal.Decimal, len(tickers))
@@ -76,6 +82,9 @@ func (b *Bot) Run(ctx context.Context) {
 
 	trades, err := b.client.SubscribeTrades(ctx, symbols, exchange.CategoryLinear)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		b.logger.Fatal().Err(err).Msg("sidewaysbot: failed to subscribe to trades")
 	}
 

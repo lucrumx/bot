@@ -39,6 +39,10 @@ func (a *CandleAggregator) Process(trade exchange.Trade) {
 	volume := decimal.NewFromFloat(trade.Volume)
 
 	cur, ok := a.current[trade.Symbol]
+	// Discard late/out-of-order ticks that belong to an already-closed candle.
+	if ok && candleStart.Before(cur.StartTime) {
+		return
+	}
 	if !ok || cur.StartTime.Before(candleStart) {
 		if ok {
 			a.onClose(trade.Symbol, *cur)
