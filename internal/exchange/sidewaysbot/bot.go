@@ -39,6 +39,14 @@ func NewBot(cfg config.SidewaysBotConfig, client *bybit.Client, db *gorm.DB, log
 		logger.Fatal().Float64("bb_width_threshold", cfg.BBWidthThreshold).Msg("❌ bb_width_threshold must be > 0")
 	case cfg.MinOrderValueUSDT <= 0:
 		logger.Fatal().Float64("min_order_value_usdt", cfg.MinOrderValueUSDT).Msg("❌ min_order_value_usdt must be > 0")
+	case cfg.PositionSizeUSDT <= 0:
+		logger.Fatal().Float64("position_size_usdt", cfg.PositionSizeUSDT).Msg("❌ position_size_usdt must be > 0")
+	case cfg.TakeProfitPct <= 0:
+		logger.Fatal().Float64("take_profit_pct", cfg.TakeProfitPct).Msg("❌ take_profit_pct must be > 0")
+	case cfg.Leverage <= 0:
+		logger.Fatal().Int64("leverage", cfg.Leverage).Msg("❌ leverage must be > 0")
+	case cfg.EntryZonePct <= 0 || cfg.EntryZonePct >= 1.0:
+		logger.Fatal().Float64("entry_zone_pct", cfg.EntryZonePct).Msg("❌ entry_zone_pct must be in (0, 1.0)")
 	}
 
 	store := NewCandleStore(cfg.KlineLimit + 10)
@@ -143,6 +151,9 @@ func (b *Bot) filterInstruments(
 
 func (b *Bot) setLeverageAll(ctx context.Context, symbols []string) {
 	for _, sym := range symbols {
+		if ctx.Err() != nil {
+			return
+		}
 		if err := b.client.SetLeverage(ctx, sym, b.cfg.Leverage); err != nil {
 			b.logger.Warn().Err(err).Str("symbol", sym).Msg("⚠️ set leverage failed")
 		}

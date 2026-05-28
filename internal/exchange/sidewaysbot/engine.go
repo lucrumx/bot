@@ -120,20 +120,6 @@ func (e *Engine) blacklistSymbol(symbol string) {
 }
 
 func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string, decimal.Decimal, decimal.Decimal, bool) {
-	// Guard: overlapping zones if entry_zone_pct >= 1.0 means every price in the channel
-	// would simultaneously satisfy both LONG and SHORT conditions.
-	if e.cfg.EntryZonePct >= 1.0 {
-		e.logger.Error().Float64("entry_zone_pct", e.cfg.EntryZonePct).
-			Msg("❌ entry_zone_pct must be < 1.0 — check config")
-		return "", decimal.Zero, decimal.Zero, false
-	}
-	// Guard: zero TP means position closes on the very next tick at break-even.
-	if e.cfg.TakeProfitPct <= 0 {
-		e.logger.Error().Float64("take_profit_pct", e.cfg.TakeProfitPct).
-			Msg("❌ take_profit_pct must be > 0 — check config")
-		return "", decimal.Zero, decimal.Zero, false
-	}
-
 	halfRange := state.UpperBB.Sub(state.LowerBB).Div(decimal.NewFromInt(2))
 	zone := halfRange.Mul(decimal.NewFromFloat(e.cfg.EntryZonePct))
 	tpBuf := decimal.NewFromFloat(e.cfg.TakeProfitPct / 100)
@@ -328,7 +314,10 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 				Msg("❌ close order retry failed — marking DB as CLOSED_UNKNOWN and blacklisting for manual check")
 			// Mark DB as CLOSED_UNKNOWN so the record doesn't stay OPEN forever.
 			// The first attempt may have succeeded on the exchange but the HTTP response was lost.
-			_ = e.repo.UpdateClosed(pos.DBRecordID, price, models.SidewaysPositionStatusClosedUnknown, closeOrder.ID)
+			if dbErr := e.repo.UpdateClosed(pos.DBRecordID, price, models.SidewaysPositionStatusClosedUnknown, closeOrder.ID); dbErr != nil {
+				e.logger.Error().Err(dbErr).Str("db_id", pos.DBRecordID.String()).
+					Msg("❌ CRITICAL: DB record stuck OPEN — both close attempts and DB update failed, manual fix required")
+			}
 			e.positions.Remove(pos.Symbol)
 			e.blacklistSymbol(pos.Symbol)
 			return
