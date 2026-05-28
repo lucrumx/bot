@@ -157,13 +157,11 @@ func (e *Engine) calcQty(symbol string, price decimal.Decimal) (decimal.Decimal,
 		return decimal.Zero, fmt.Errorf("qty %s < minVol %s for %s", qty, inst.MinVol, symbol)
 	}
 	minNotional := decimal.NewFromFloat(e.cfg.MinOrderValueUSDT)
-	if minNotional.IsPositive() {
-		if notional := qty.Mul(price); notional.LessThan(minNotional) {
-			return decimal.Zero, fmt.Errorf(
-				"notional %s USDT < minimum %.0f USDT for %s (increase position_size_usdt)",
-				notional.StringFixed(2), e.cfg.MinOrderValueUSDT, symbol,
-			)
-		}
+	if notional := qty.Mul(price); notional.LessThan(minNotional) {
+		return decimal.Zero, fmt.Errorf(
+			"notional %s USDT < minimum %.0f USDT for %s (increase position_size_usdt)",
+			notional.StringFixed(2), e.cfg.MinOrderValueUSDT, symbol,
+		)
 	}
 	return qty, nil
 }
