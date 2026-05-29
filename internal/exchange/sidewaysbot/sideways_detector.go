@@ -47,6 +47,7 @@ func (d *SidewaysDetector) Evaluate(symbol string) {
 
 	bb, err := BollingerBands(candles, len(candles))
 	if err != nil {
+		d.logger.Warn().Err(err).Str("symbol", symbol).Msg("sidewaysbot: BB calculation failed — skipping symbol")
 		d.mu.Lock()
 		d.states[symbol] = SidewaysState{IsSideways: false}
 		d.mu.Unlock()

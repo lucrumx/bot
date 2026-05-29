@@ -42,7 +42,11 @@ func BollingerBands(candles []exchange.Candle, period int) (BollingerBandsResult
 		variance += d * d
 	}
 	variance /= float64(period)
-	stddev := decimal.NewFromFloat(math.Sqrt(variance))
+	sqrtVar := math.Sqrt(variance)
+	if math.IsNaN(sqrtVar) || math.IsInf(sqrtVar, 0) {
+		return BollingerBandsResult{}, fmt.Errorf("BollingerBands: invalid stddev (%v) — malformed price data", sqrtVar)
+	}
+	stddev := decimal.NewFromFloat(sqrtVar)
 
 	two := decimal.NewFromInt(2)
 	upper := sma.Add(two.Mul(stddev))

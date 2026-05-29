@@ -132,10 +132,10 @@ func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string
 			tp = state.UpperBB
 		}
 		sl := state.LowerBB.Mul(one.Sub(slBuf))
-		// Invariant: sl < entry < tp. Violated when price dips below LowerBB
-		// (e.g. flash dip to 98 with LowerBB=100 → sl=98.5 > entry=98 → immediate stop).
-		// Reject the signal — out-of-channel ticks invalidate the sideways premise.
-		if !sl.LessThan(price) || !tp.GreaterThan(price) {
+		// Reject if LowerBB <= 0 (high-volatility micro-cap): sl would be zero or negative,
+		// meaning checkTPSL `price <= sl` can never fire — effectively a stop-less position.
+		// Also enforce sl < entry < tp invariant (rejects flash dips below LowerBB).
+		if !sl.IsPositive() || !sl.LessThan(price) || !tp.GreaterThan(price) {
 			return "", decimal.Zero, decimal.Zero, false
 		}
 		return "LONG", tp, sl, true
@@ -167,6 +167,9 @@ func (e *Engine) calcQty(symbol string, price decimal.Decimal) (decimal.Decimal,
 	step := inst.VolStep.Mul(contractSize)
 	if !step.IsPositive() {
 		return decimal.Zero, fmt.Errorf("invalid VolStep %s for %s — cannot size position", inst.VolStep, symbol)
+	}
+	if !inst.MinVol.IsPositive() {
+		return decimal.Zero, fmt.Errorf("invalid MinVol %s for %s — cannot size position", inst.MinVol, symbol)
 	}
 	rawCoins := decimal.NewFromFloat(e.cfg.PositionSizeUSDT).Div(price)
 	qty := rawCoins.Div(step).Floor().Mul(step)

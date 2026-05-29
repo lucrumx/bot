@@ -31,16 +31,19 @@ func (r *PositionRepo) Create(pos *models.SidewaysPosition) error {
 
 // UpdateClosed sets close_price, status, close_order_id for the given id.
 func (r *PositionRepo) UpdateClosed(id uuid.UUID, closePrice decimal.Decimal, status string, closeOrderID uuid.UUID) error {
-	err := r.db.Model(&models.SidewaysPosition{}).
+	result := r.db.Model(&models.SidewaysPosition{}).
 		Where("id = ?", id).
 		Updates(map[string]interface{}{
 			"close_price":    closePrice,
 			"status":         status,
 			"close_order_id": closeOrderID,
 			"updated_at":     time.Now(),
-		}).Error
-	if err != nil {
-		return fmt.Errorf("PositionRepo.UpdateClosed: %w", err)
+		})
+	if result.Error != nil {
+		return fmt.Errorf("PositionRepo.UpdateClosed: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("PositionRepo.UpdateClosed: no row found for id %s", id)
 	}
 	return nil
 }
