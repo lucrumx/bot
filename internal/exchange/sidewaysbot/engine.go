@@ -119,6 +119,14 @@ func (e *Engine) blacklistSymbol(symbol string) {
 		Msg("🚫 symbol blacklisted after order error")
 }
 
+// blacklistSymbolFor blocks re-entry for the given duration.
+// Used after a normal close (TP/SL) to prevent immediate re-entry on stale BB state.
+func (e *Engine) blacklistSymbolFor(symbol string, d time.Duration) {
+	e.blMu.Lock()
+	e.blacklist[symbol] = time.Now().Add(d)
+	e.blMu.Unlock()
+}
+
 func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string, decimal.Decimal, decimal.Decimal, bool) {
 	halfRange := state.UpperBB.Sub(state.LowerBB).Div(decimal.NewFromInt(2))
 	zone := halfRange.Mul(decimal.NewFromFloat(e.cfg.EntryZonePct))
@@ -355,6 +363,11 @@ func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price d
 	}
 
 	e.positions.Remove(pos.Symbol)
+
+	// Block re-entry until at least one new candle closes and updates BB state.
+	// Without this, the next tick fires entrySignal with stale BB, potentially
+	// re-opening a position inches above/below the just-hit SL — a loss multiplier.
+	e.blacklistSymbolFor(pos.Symbol, time.Duration(e.cfg.KlineInterval)*time.Minute)
 
 	closeIcon := "💰"
 	if status == models.SidewaysPositionStatusClosedSL {
