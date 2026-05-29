@@ -62,8 +62,82 @@ func (d *SidewaysDetector) Evaluate(symbol string) {
 	// (e.g. very gradual monotonic move). With a full-window BB this rarely triggers,
 	// but keeps filtering robust.
 	slopePct := smaSlopePct(candles)
+	if math.IsNaN(slopePct) || math.IsInf(slopePct, 0) {
+		slopePct = 0
+	}
 	if isSideways && d.cfg.MaxSMASlopePct > 0 && slopePct > d.cfg.MaxSMASlopePct {
 		isSideways = false
+	}
+
+	// ADX confirmation: trend-strength filter independent of BB geometry.
+	// ADX < threshold → weak/no trend → sideways confirmed.
+	// ADX ≥ threshold → trending market → suppress signal even if BB looks narrow.
+	if isSideways && d.cfg.ADXPeriod > 0 {
+		adxVal, err := ADX(candles, d.cfg.ADXPeriod)
+		if err != nil {
+			d.logger.Warn().Err(err).Str("symbol", symbol).Msg("sidewaysbot: ADX calculation failed — skipping ADX filter")
+		} else if adxVal >= d.cfg.ADXThreshold {
+			isSideways = false
+			/*d.logger.Info().
+			Str("symbol", symbol).
+			Str("adx", decimal.NewFromFloat(adxVal).StringFixed(2)).
+			Float64("threshold", d.cfg.ADXThreshold).
+			Msg("📈 ADX above threshold — trending market, suppressing sideways signal")
+			*/
+		}
+	}
+
+	if isSideways && d.cfg.BreakoutLookback > 0 {
+		buf := decimal.NewFromFloat(d.cfg.BreakoutThresholdPct / 100)
+		one := decimal.NewFromInt(1)
+		upperLimit := bb.Upper.Mul(one.Add(buf))
+		// When LowerBB <= 0, multiplying by (1-buf) gives a non-positive lowerLimit.
+		// Any real candle Low (always positive) would be above it, silently disabling
+		// the lower wick check. Fall back to the raw LowerBB in that case.
+		var lowerLimit decimal.Decimal
+		if bb.Lower.IsPositive() {
+			lowerLimit = bb.Lower.Mul(one.Sub(buf))
+		} else {
+			lowerLimit = bb.Lower
+		}
+		recent := d.store.Last(symbol, d.cfg.BreakoutLookback)
+
+		// Guard 1: wick breakout — catches spikes that went visibly outside the bands.
+		for _, c := range recent {
+			if c.High.GreaterThan(upperLimit) || c.Low.LessThan(lowerLimit) {
+				isSideways = false
+				/*d.logger.Info().
+				Str("symbol", symbol).
+				Str("candle_high", c.High.StringFixed(6)).
+				Str("candle_low", c.Low.StringFixed(6)).
+				Str("bb_upper_limit", upperLimit.StringFixed(6)).
+				Str("bb_lower_limit", lowerLimit.StringFixed(6)).
+				Msg("🚧 recent wick breakout — suppressing sideways signal")
+				*/
+				break
+			}
+		}
+
+		// Guard 2: short-term slope — catches gradual directional moves toward a band
+		// that don't produce a single large wick (e.g. slow drift down to LowerBB).
+		// Uses the same lookback window; threshold is MaxSMASlopePct applied to the
+		// short window instead of the full BB window.
+		if isSideways && d.cfg.ShortTermSlopePct > 0 && len(recent) >= 4 {
+			shortSlope := smaSlopePct(recent)
+			if math.IsNaN(shortSlope) || math.IsInf(shortSlope, 0) {
+				shortSlope = 0
+			}
+			if shortSlope > d.cfg.ShortTermSlopePct {
+				isSideways = false
+				/*d.logger.Info().
+				Str("symbol", symbol).
+				Str("short_slope_pct", decimal.NewFromFloat(shortSlope).StringFixed(2)).
+				Float64("threshold", d.cfg.ShortTermSlopePct).
+				Int("lookback", len(recent)).
+				Msg("🚧 short-term slope too steep — suppressing sideways signal")
+				*/
+			}
+		}
 	}
 
 	d.mu.Lock()
@@ -101,12 +175,15 @@ func smaSlopePct(candles []exchange.Candle) float64 {
 		v, _ := c.Close.Float64()
 		s1 += v
 	}
-	for _, c := range candles[half:] {
+	// Use the same window size (half) for both halves so the two averages are
+	// computed over equal-length samples. For odd-length slices the middle candle
+	// is excluded; this keeps the comparison symmetric and avoids noise bias.
+	for _, c := range candles[len(candles)-half:] {
 		v, _ := c.Close.Float64()
 		s2 += v
 	}
 	smaFirst := s1 / float64(half)
-	smaSecond := s2 / float64(len(candles)-half)
+	smaSecond := s2 / float64(half)
 	if smaFirst == 0 {
 		return 0
 	}

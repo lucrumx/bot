@@ -59,6 +59,36 @@ func TestATR_NotEnoughCandles(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestADX_NotEnoughCandles(t *testing.T) {
+	_, err := ADX(makeFlatCandles(5, 100), 14)
+	assert.Error(t, err)
+}
+
+func TestADX_FlatMarket_LowADX(t *testing.T) {
+	// Flat prices → no directional movement → ADX should be near 0.
+	candles := makeFlatCandles(100, 100.0)
+	adx, err := ADX(candles, 14)
+	require.NoError(t, err)
+	assert.Less(t, adx, 5.0, "flat market should have near-zero ADX")
+}
+
+func TestADX_StrongUptrend_HighADX(t *testing.T) {
+	// Prices rise steadily by 1 per candle — strong directional move → high ADX.
+	candles := make([]exchange.Candle, 100)
+	for i := range candles {
+		p := decimal.NewFromFloat(float64(100 + i))
+		candles[i] = exchange.Candle{
+			Open:  p,
+			High:  p.Add(decimal.NewFromFloat(0.5)),
+			Low:   p.Sub(decimal.NewFromFloat(0.5)),
+			Close: p,
+		}
+	}
+	adx, err := ADX(candles, 14)
+	require.NoError(t, err)
+	assert.Greater(t, adx, 25.0, "strong uptrend should have ADX > 25")
+}
+
 // makeFlatCandles is a helper used by other tests in this package.
 func makeFlatCandles(n int, price float64) []exchange.Candle {
 	c := make([]exchange.Candle, n)

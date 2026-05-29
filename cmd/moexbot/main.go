@@ -31,15 +31,36 @@ func main() {
 			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
 		},
 		{
+			Name:                     "Gold",
+			MOEXSymbol:               "GDU6",    // Gold futures - June 2026
+			MOEXCurrency:             "USD",     // Gold is quoted in USD on MOEX
+			BinanceSymbol:            "XAUUSDT", // Gold/USDT perpetual
+			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+		},
+		{
 			Name:                     "Silver",
-			MOEXSymbol:               "SLVRUBF",  // Silver RUB futures (price per gram)
-			MOEXCurrency:             "RUB",      // Silver is quoted in RUB on MOEX
-			BinanceSymbol:            "XAGUSDT",  // Silver/USDT perpetual (price per troy ounce)
-			UnitConversionMultiplier: 31.1034768, // Convert grams to troy ounce (1 troy oz = 31.1034768 grams)
+			MOEXSymbol:               "SVM6",    // Silver RUB futures (price per gram)
+			MOEXCurrency:             "USD",     // Silver is quoted in RUB on MOEX
+			BinanceSymbol:            "XAGUSDT", // Silver/USDT perpetual (price per troy ounce)
+			UnitConversionMultiplier: 1.0,       // Convert grams to troy ounce (1 troy oz = 31.1034768 grams)
+		},
+		{
+			Name:                     "Silver",
+			MOEXSymbol:               "SVU6",    // Silver RUB futures (price per gram)
+			MOEXCurrency:             "USD",     // Silver is quoted in RUB on MOEX
+			BinanceSymbol:            "XAGUSDT", // Silver/USDT perpetual (price per troy ounce)
+			UnitConversionMultiplier: 1.0,       // Convert grams to troy ounce (1 troy oz = 31.1034768 grams)
 		},
 		{
 			Name:                     "Platinum",
 			MOEXSymbol:               "PTM6",    // Platinum futures - June 2026
+			MOEXCurrency:             "USD",     // Platinum is quoted in USD on MOEX
+			BinanceSymbol:            "XPTUSDT", // Platinum/USDT perpetual
+			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+		},
+		{
+			Name:                     "Platinum",
+			MOEXSymbol:               "PTU6",    // Platinum futures - June 2026
 			MOEXCurrency:             "USD",     // Platinum is quoted in USD on MOEX
 			BinanceSymbol:            "XPTUSDT", // Platinum/USDT perpetual
 			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
@@ -52,17 +73,17 @@ func main() {
 			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
 		},
 		{
-			Name:                     "Brent Oil",
-			MOEXSymbol:               "BRM6", // Brent oil futures - June 2026
-			MOEXCurrency:             "USD",  // Oil is quoted in USD on MOEX
-			BinanceSymbol:            "",     // Not available on Binance
-			UnitConversionMultiplier: 1.0,    // Same units (barrel)
+			Name:                     "Palladium",
+			MOEXSymbol:               "PDU6",    // Palladium futures - June 2026
+			MOEXCurrency:             "USD",     // Palladium is quoted in USD on MOEX
+			BinanceSymbol:            "XPDUSDT", // Palladium/USDT perpetual
+			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
 		},
 	}
 
 	// Configure spread change detection
 	alertConfig := &moexbot.SpreadAlertConfig{
-		ChangeThresholdPercent: 0.3, // Alert if spread changes by 0.3 percentage points
+		ChangeThresholdPercent: 0.5, // Alert if spread changes by 0.5 percentage points
 		TimeIntervals: []time.Duration{
 			10 * time.Minute,
 			30 * time.Minute,

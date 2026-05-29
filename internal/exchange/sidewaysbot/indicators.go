@@ -59,6 +59,91 @@ func BollingerBands(candles []exchange.Candle, period int) (BollingerBandsResult
 	return BollingerBandsResult{Upper: upper, Middle: sma, Lower: lower, Width: width}, nil
 }
 
+// ADX computes the Average Directional Index (Wilder's smoothing) over all provided candles.
+// ADX measures trend strength regardless of direction: low values (~<20) = ranging/sideways,
+// high values (>25-30) = trending.
+// Requires len(candles) >= 2*period+1.
+func ADX(candles []exchange.Candle, period int) (float64, error) {
+	if period <= 0 {
+		return 0, fmt.Errorf("ADX: period must be > 0, got %d", period)
+	}
+	need := 2*period + 1
+	if len(candles) < need {
+		return 0, fmt.Errorf("ADX: need %d candles, got %d", need, len(candles))
+	}
+
+	n := len(candles)
+	tr := make([]float64, n)
+	plusDM := make([]float64, n)
+	minusDM := make([]float64, n)
+
+	for i := 1; i < n; i++ {
+		h, _ := candles[i].High.Float64()
+		l, _ := candles[i].Low.Float64()
+		prevH, _ := candles[i-1].High.Float64()
+		prevL, _ := candles[i-1].Low.Float64()
+		prevC, _ := candles[i-1].Close.Float64()
+
+		tr[i] = math.Max(h-l, math.Max(math.Abs(h-prevC), math.Abs(l-prevC)))
+
+		upMove := h - prevH
+		downMove := prevL - l
+		if upMove > downMove && upMove > 0 {
+			plusDM[i] = upMove
+		}
+		if downMove > upMove && downMove > 0 {
+			minusDM[i] = downMove
+		}
+	}
+
+	// Wilder's initial sums over the first `period` TR/DM values (indices 1..period).
+	var smoothTR, smoothPlus, smoothMinus float64
+	for i := 1; i <= period; i++ {
+		smoothTR += tr[i]
+		smoothPlus += plusDM[i]
+		smoothMinus += minusDM[i]
+	}
+
+	// Compute DX for each subsequent candle; accumulate all DX values.
+	dx := make([]float64, 0, n-period-1)
+	for i := period + 1; i < n; i++ {
+		smoothTR = smoothTR - smoothTR/float64(period) + tr[i]
+		smoothPlus = smoothPlus - smoothPlus/float64(period) + plusDM[i]
+		smoothMinus = smoothMinus - smoothMinus/float64(period) + minusDM[i]
+
+		var d float64
+		if smoothTR > 0 {
+			pdi := 100 * smoothPlus / smoothTR
+			mdi := 100 * smoothMinus / smoothTR
+			if s := pdi + mdi; s > 0 {
+				d = 100 * math.Abs(pdi-mdi) / s
+			}
+		}
+		dx = append(dx, d)
+	}
+
+	if len(dx) < period {
+		return 0, fmt.Errorf("ADX: not enough DX values after smoothing")
+	}
+
+	// Initial ADX = average of first `period` DX values.
+	adx := 0.0
+	for _, v := range dx[:period] {
+		adx += v
+	}
+	adx /= float64(period)
+
+	// Continue Wilder's smoothing for remaining DX values to warm up the estimate.
+	for _, v := range dx[period:] {
+		adx = (adx*float64(period-1) + v) / float64(period)
+	}
+
+	if math.IsNaN(adx) || math.IsInf(adx, 0) {
+		return 0, fmt.Errorf("ADX: result is NaN/Inf — malformed price data")
+	}
+	return adx, nil
+}
+
 // ATR computes the Simple ATR over the last `period` candles.
 // Requires len(candles) >= period+1 (needs previous close for first TR).
 func ATR(candles []exchange.Candle, period int) (decimal.Decimal, error) {

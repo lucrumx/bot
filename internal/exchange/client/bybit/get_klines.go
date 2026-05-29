@@ -28,7 +28,11 @@ func (c *Client) GetKlines(ctx context.Context, symbol string, interval int, lim
 	q.Set("category", "linear")
 	q.Set("symbol", symbol)
 	q.Set("interval", strconv.Itoa(interval))
-	q.Set("limit", strconv.Itoa(limit))
+	// Request one extra candle: Bybit always appends the still-open current candle as the
+	// newest entry. We drop it unconditionally below, so we need limit+1 to return limit
+	// confirmed candles to the caller. This also eliminates any clock-skew ambiguity in
+	// the "is this period over yet?" check.
+	q.Set("limit", strconv.Itoa(limit+1))
 	req.URL.RawQuery = q.Encode()
 
 	resp, err := c.http.Do(req)
@@ -93,5 +97,13 @@ func (c *Client) GetKlines(ctx context.Context, symbol string, interval int, lim
 			Volume:    vol,
 		})
 	}
+	// Drop the last (newest) candle unconditionally: Bybit V5 always appends the
+	// currently-open unconfirmed candle, so the last entry is always incomplete.
+	// We requested limit+1 above, so after this drop the caller receives exactly
+	// `limit` confirmed candles without any clock-skew ambiguity.
+	if len(candles) > 0 {
+		candles = candles[:len(candles)-1]
+	}
+
 	return candles, nil
 }

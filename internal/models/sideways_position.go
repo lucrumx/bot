@@ -8,10 +8,14 @@ import (
 )
 
 const (
-	SidewaysPositionStatusOpen          = "OPEN"
-	SidewaysPositionStatusClosedTP      = "CLOSED_TP"
-	SidewaysPositionStatusClosedSL      = "CLOSED_SL"
-	SidewaysPositionStatusClosedUnknown = "CLOSED_UNKNOWN" // close sent but result uncertain — requires manual check
+	// SidewaysPositionStatusOpen represents the status of a position that is currently open in the trading system.
+	SidewaysPositionStatusOpen = "OPEN"
+	// SidewaysPositionStatusClosedTP represents a position closed with a take-profit trigger in the trading system.
+	SidewaysPositionStatusClosedTP = "CLOSED_TP"
+	// SidewaysPositionStatusClosedSL represents a position that was closed due to a stop-loss trigger in the trading system.
+	SidewaysPositionStatusClosedSL = "CLOSED_SL"
+	// SidewaysPositionStatusClosedUnknown close sent but result uncertain — requires manual check
+	SidewaysPositionStatusClosedUnknown = "CLOSED_UNKNOWN"
 )
 
 // SidewaysPosition records a single range-trade lifecycle.

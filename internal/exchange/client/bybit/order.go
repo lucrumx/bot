@@ -171,6 +171,13 @@ func mapRequestDataToOrderDTO(order *models.Order) map[string]interface{} {
 		payload["timeInForce"] = string(mapTimeInForce(order.TimeInForce))
 	}
 
+	if order.TakeProfit.IsPositive() {
+		payload["takeProfit"] = order.TakeProfit.String()
+	}
+	if order.StopLoss.IsPositive() {
+		payload["stopLoss"] = order.StopLoss.String()
+	}
+
 	return payload
 }
 

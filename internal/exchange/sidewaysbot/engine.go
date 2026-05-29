@@ -3,6 +3,7 @@ package sidewaysbot
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -63,15 +64,17 @@ func NewEngine(
 	}
 }
 
-// ProcessTrade checks entry and TP/SL for a single trade tick.
+// ProcessTrade checks for new entry opportunities on each trade tick.
+// TP/SL are handled natively by the exchange; position closes are detected via polling.
 func (e *Engine) ProcessTrade(ctx context.Context, trade exchange.Trade) {
-	price := decimal.NewFromFloat(trade.Price)
-	if !price.IsPositive() {
-		return // discard malformed tick
+	// Guard before decimal.NewFromFloat: NaN/Inf panic the process.
+	if trade.Price <= 0 || math.IsNaN(trade.Price) || math.IsInf(trade.Price, 0) {
+		return
 	}
+	price := decimal.NewFromFloat(trade.Price)
 
-	if pos, ok := e.positions.Find(trade.Symbol); ok {
-		e.checkTPSL(ctx, pos, price)
+	// If a position is open for this symbol, exchange handles TP/SL — skip entry logic.
+	if _, ok := e.positions.Find(trade.Symbol); ok {
 		return
 	}
 
@@ -133,28 +136,25 @@ func (e *Engine) entrySignal(state SidewaysState, price decimal.Decimal) (string
 	tpBuf := decimal.NewFromFloat(e.cfg.TakeProfitPct / 100)
 	slBuf := decimal.NewFromFloat(e.cfg.StopLossPct / 100)
 
+	// Divide pct by leverage so that take_profit_pct and stop_loss_pct refer to
+	// capital loss/gain, not raw price movement.
+	// E.g. stop_loss_pct=1.5, leverage=10 → price moves 0.15% → capital loses 1.5%.
+	lev := decimal.NewFromInt(e.cfg.Leverage)
+	tpPricePct := tpBuf.Div(lev)
+	slPricePct := slBuf.Div(lev)
+
 	one := decimal.NewFromInt(1)
 	if price.LessThanOrEqual(state.LowerBB.Add(zone)) {
-		tp := price.Mul(one.Add(tpBuf))
-		if tp.GreaterThan(state.UpperBB) {
-			tp = state.UpperBB
-		}
-		sl := state.LowerBB.Mul(one.Sub(slBuf))
-		// Reject if LowerBB <= 0 (high-volatility micro-cap): sl would be zero or negative,
-		// meaning checkTPSL `price <= sl` can never fire — effectively a stop-less position.
-		// Also enforce sl < entry < tp invariant (rejects flash dips below LowerBB).
+		tp := price.Mul(one.Add(tpPricePct))
+		sl := price.Mul(one.Sub(slPricePct))
 		if !sl.IsPositive() || !sl.LessThan(price) || !tp.GreaterThan(price) {
 			return "", decimal.Zero, decimal.Zero, false
 		}
 		return "LONG", tp, sl, true
 	}
 	if price.GreaterThanOrEqual(state.UpperBB.Sub(zone)) {
-		tp := price.Mul(one.Sub(tpBuf))
-		if tp.LessThan(state.LowerBB) {
-			tp = state.LowerBB
-		}
-		sl := state.UpperBB.Mul(one.Add(slBuf))
-		// Invariant: tp < entry < sl for SHORT.
+		tp := price.Mul(one.Sub(tpPricePct))
+		sl := price.Mul(one.Add(slPricePct))
 		if !sl.GreaterThan(price) || !tp.LessThan(price) {
 			return "", decimal.Zero, decimal.Zero, false
 		}
@@ -208,12 +208,14 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 	}
 
 	order := &models.Order{
-		ID:       uuid.New(),
-		Symbol:   symbol,
-		Market:   models.OrderMarketLinear,
-		Side:     orderSide,
-		Type:     models.OrderTypeMarket,
-		Quantity: qty,
+		ID:         uuid.New(),
+		Symbol:     symbol,
+		Market:     models.OrderMarketLinear,
+		Side:       orderSide,
+		Type:       models.OrderTypeMarket,
+		Quantity:   qty,
+		TakeProfit: tp,
+		StopLoss:   sl,
 	}
 
 	if err := e.client.CreateOrder(ctx, order); err != nil {
@@ -249,8 +251,13 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		if closeErr := e.client.CloseOrder(ctx, emergencyOrder); closeErr != nil {
 			e.logger.Error().Err(closeErr).Str("symbol", symbol).
 				Msg("❌ CRITICAL: emergency close failed — manual intervention required")
+			// Exchange state unknown: position may still be open.
+			// Use 24h blacklist to prevent opening a second position on top of it
+			// (same rationale as the closePosition retry-failure path).
+			e.blacklistSymbolFor(symbol, 24*time.Hour)
+		} else {
+			e.blacklistSymbol(symbol)
 		}
-		e.blacklistSymbol(symbol)
 		return
 	}
 
@@ -274,9 +281,19 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		if closeErr := e.client.CloseOrder(ctx, emergencyOrder2); closeErr != nil {
 			e.logger.Error().Err(closeErr).Str("symbol", symbol).
 				Msg("❌ CRITICAL: emergency close failed after Add rejected — manual intervention required")
+			// Exchange state unknown — use 24h blacklist to prevent opening on top of the
+			// existing position (same rationale as the closePosition retry-failure path).
+			e.blacklistSymbolFor(symbol, 24*time.Hour)
+		} else {
+			e.blacklistSymbol(symbol)
 		}
-		_ = e.repo.UpdateClosed(dbPos.ID, decimal.Zero, models.SidewaysPositionStatusClosedUnknown, emergencyOrder2.ID)
-		e.blacklistSymbol(symbol)
+		if dbErr := e.repo.UpdateClosed(dbPos.ID, decimal.Zero, models.SidewaysPositionStatusClosedUnknown, emergencyOrder2.ID); dbErr != nil {
+			e.logger.Error().Err(dbErr).Str("symbol", symbol).
+				Msg("❌ CRITICAL: DB record stuck OPEN after Add rejection — manual fix required")
+			// Close succeeded but DB is stuck OPEN. Upgrade to 24h blacklist:
+			// re-entering after a short cooldown would create a second OPEN record.
+			e.blacklistSymbolFor(symbol, 24*time.Hour)
+		}
 		return
 	}
 
@@ -302,83 +319,33 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		Msg(icon + " position opened")
 }
 
-func (e *Engine) checkTPSL(ctx context.Context, pos *ActivePosition, price decimal.Decimal) {
-	var hit string
-	switch pos.Side {
-	case "LONG":
-		if price.GreaterThanOrEqual(pos.TP) {
-			hit = models.SidewaysPositionStatusClosedTP
-		} else if price.LessThanOrEqual(pos.SL) {
-			hit = models.SidewaysPositionStatusClosedSL
-		}
-	case "SHORT":
-		if price.LessThanOrEqual(pos.TP) {
-			hit = models.SidewaysPositionStatusClosedTP
-		} else if price.GreaterThanOrEqual(pos.SL) {
-			hit = models.SidewaysPositionStatusClosedSL
-		}
-	}
-	if hit == "" {
-		return
-	}
-	e.closePosition(ctx, pos, price, hit)
-}
-
-func (e *Engine) closePosition(ctx context.Context, pos *ActivePosition, price decimal.Decimal, status string) {
-	closeOrder := &models.Order{
-		ID:       uuid.New(),
-		Symbol:   pos.Symbol,
-		Market:   models.OrderMarketLinear,
-		Side:     pos.OrderSide,
-		Type:     models.OrderTypeMarket,
-		Quantity: pos.Quantity,
+// SyncPositions compares in-memory open positions against the exchange list.
+// Positions that have disappeared were closed by the exchange's native TP/SL orders.
+// Called periodically from the bot's polling goroutine.
+func (e *Engine) SyncPositions(exchangePositions []exchange.Position) {
+	open := make(map[string]struct{}, len(exchangePositions))
+	for _, p := range exchangePositions {
+		open[p.Symbol] = struct{}{}
 	}
 
-	if err := e.client.CloseOrder(ctx, closeOrder); err != nil {
-		e.logger.Error().Err(err).Str("symbol", pos.Symbol).Msg("sidewaysbot: close order failed, retrying")
-		closeOrder.ID = uuid.New()
-		if err2 := e.client.CloseOrder(ctx, closeOrder); err2 != nil {
-			e.logger.Error().Err(err2).Str("symbol", pos.Symbol).
-				Str("db_id", pos.DBRecordID.String()).
-				Msg("❌ close order retry failed — marking DB as CLOSED_UNKNOWN and blacklisting for manual check")
-			// Mark DB as CLOSED_UNKNOWN so the record doesn't stay OPEN forever.
-			// The first attempt may have succeeded on the exchange but the HTTP response was lost.
-			if dbErr := e.repo.UpdateClosed(pos.DBRecordID, price, models.SidewaysPositionStatusClosedUnknown, closeOrder.ID); dbErr != nil {
-				e.logger.Error().Err(dbErr).Str("db_id", pos.DBRecordID.String()).
-					Msg("❌ CRITICAL: DB record stuck OPEN — both close attempts and DB update failed, manual fix required")
-			}
-			e.positions.Remove(pos.Symbol)
-			e.blacklistSymbol(pos.Symbol)
-			return
+	for _, pos := range e.positions.All() {
+		if _, stillOpen := open[pos.Symbol]; stillOpen {
+			continue
 		}
-	}
-
-	if err := e.repo.UpdateClosed(pos.DBRecordID, price, status, closeOrder.ID); err != nil {
-		// Exchange position is closed but DB record remains OPEN.
-		// Remove from memory anyway (prevents re-triggering TP/SL), but log prominently.
-		e.logger.Error().Err(err).
+		// Position was closed by the exchange (TP or SL hit).
+		// We use CLOSED_UNKNOWN because the exact close price and order ID are
+		// not available via position polling; the exchange's TP/SL order details
+		// can be retrieved later via execution history if needed.
+		e.logger.Info().
 			Str("symbol", pos.Symbol).
-			Str("db_id", pos.DBRecordID.String()).
-			Msg("❌ WARN: DB not updated after close — record stays OPEN in DB, manual fix needed")
+			Str("side", pos.Side).
+			Msg("🔄 position closed on exchange — detected via polling")
+
+		if dbErr := e.repo.UpdateClosed(pos.DBRecordID, decimal.Zero, models.SidewaysPositionStatusClosedUnknown, uuid.Nil); dbErr != nil {
+			e.logger.Error().Err(dbErr).Str("symbol", pos.Symbol).
+				Msg("❌ failed to update DB after polling-detected close")
+		}
+		e.positions.Remove(pos.Symbol)
+		e.blacklistSymbolFor(pos.Symbol, time.Duration(e.cfg.KlineInterval)*time.Minute)
 	}
-
-	e.positions.Remove(pos.Symbol)
-
-	// Block re-entry until at least one new candle closes and updates BB state.
-	// Without this, the next tick fires entrySignal with stale BB, potentially
-	// re-opening a position inches above/below the just-hit SL — a loss multiplier.
-	e.blacklistSymbolFor(pos.Symbol, time.Duration(e.cfg.KlineInterval)*time.Minute)
-
-	closeIcon := "💰"
-	if status == models.SidewaysPositionStatusClosedSL {
-		closeIcon = "🛑"
-	}
-	e.logger.Info().
-		Str("symbol", pos.Symbol).
-		Str("side", pos.Side).
-		Str("status", status).
-		Str("close_price", price.StringFixed(6)).
-		Str("tp", pos.TP.StringFixed(6)).
-		Str("sl", pos.SL.StringFixed(6)).
-		Msg(closeIcon + " position closed")
 }

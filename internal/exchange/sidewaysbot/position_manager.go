@@ -56,3 +56,14 @@ func (m *PositionManager) Count() int {
 	defer m.mu.Unlock()
 	return len(m.open)
 }
+
+// All returns a snapshot of all open positions (safe to iterate after the call).
+func (m *PositionManager) All() []*ActivePosition {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	result := make([]*ActivePosition, 0, len(m.open))
+	for _, p := range m.open {
+		result = append(result, p)
+	}
+	return result
+}

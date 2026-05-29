@@ -134,7 +134,9 @@ func TestEngine_NoEntryWhenMaxPositionsReached(t *testing.T) {
 	assert.Equal(t, 0, client.createCalled)
 }
 
-func TestEngine_ClosesLongOnTP(t *testing.T) {
+func TestEngine_SyncPositions_DetectsClose(t *testing.T) {
+	// TP/SL are now handled by the exchange. SyncPositions detects when a position
+	// has been closed (disappeared from exchange position list) and updates the DB.
 	client := &mockTradeClient{}
 	store := &mockPositionStore{}
 	pm := NewPositionManager(3)
@@ -153,16 +155,19 @@ func TestEngine_ClosesLongOnTP(t *testing.T) {
 		DBRecordID: dbID,
 	})
 
-	e.ProcessTrade(context.Background(), exchange.Trade{Symbol: "BTCUSDT", Price: 111.0, Volume: 0.1, Ts: 1})
+	// Simulate exchange returning no open positions (position was closed by TP/SL).
+	e.SyncPositions([]exchange.Position{})
 
-	assert.Equal(t, 1, client.closeCalled)
 	require.Len(t, store.updated, 1)
 	assert.Equal(t, dbID, store.updated[0])
 	_, stillOpen := pm.Find("BTCUSDT")
 	assert.False(t, stillOpen)
+	// No manual close order needed — exchange handled it.
+	assert.Equal(t, 0, client.closeCalled)
 }
 
-func TestEngine_ClosesLongOnSL(t *testing.T) {
+func TestEngine_SyncPositions_KeepsOpenPosition(t *testing.T) {
+	// If exchange still reports the position open, SyncPositions does nothing.
 	client := &mockTradeClient{}
 	store := &mockPositionStore{}
 	pm := NewPositionManager(3)
@@ -170,8 +175,15 @@ func TestEngine_ClosesLongOnSL(t *testing.T) {
 
 	e := NewEngine(defaultCfg(), client, testInstruments(), detector, pm, store, zerolog.Nop())
 	dbID := uuid.New()
-	pm.Add(&ActivePosition{Symbol: "BTCUSDT", Side: "LONG", OrderSide: models.OrderSideBuy, TP: decimal.NewFromInt(110), SL: decimal.NewFromInt(88), Quantity: decimal.NewFromFloat(0.001), DBRecordID: dbID})
+	pm.Add(&ActivePosition{Symbol: "BTCUSDT", Side: "LONG", OrderSide: models.OrderSideBuy,
+		TP: decimal.NewFromInt(110), SL: decimal.NewFromInt(88), Quantity: decimal.NewFromFloat(0.001), DBRecordID: dbID})
 
-	e.ProcessTrade(context.Background(), exchange.Trade{Symbol: "BTCUSDT", Price: 87.0, Volume: 0.1, Ts: 1})
-	assert.Equal(t, 1, client.closeCalled)
+	// Exchange still reports the position open.
+	e.SyncPositions([]exchange.Position{
+		{Symbol: "BTCUSDT", Side: "LONG", Size: decimal.NewFromFloat(0.001)},
+	})
+
+	assert.Empty(t, store.updated)
+	_, stillOpen := pm.Find("BTCUSDT")
+	assert.True(t, stillOpen)
 }

@@ -51,7 +51,26 @@ exchange:
     # order_mode: limit | market. limit
     order_mode: market
     limit_fill_timeout_ms: 1000
-
+  sideways_bot:
+    max_positions: 3
+    position_size_usdt: 50.0
+    take_profit_pct: 2.0
+    stop_loss_pct: 1.5
+    kline_interval: 15
+    kline_limit: 96
+    min_turnover_24h_usdt: 1000000
+    min_listing_age_days: 90
+    bb_period: 20
+    bb_width_threshold: 0.04
+    entry_zone_pct: 0.25
+    leverage: 1
+    exclude_symbols: []  # e.g. ["BTCUSDT", "ETHUSDT"]
+    breakout_lookback: 7        # check last N candles for breakout wicks; 0 = disabled
+    breakout_threshold_pct: 0.5 # wick must exceed BB by this % to count (0 = any wick beyond the band)
+    short_term_slope_pct: 0.4   # max SMA drift (%) over breakout_lookback window; catches slow drifts toward the band
+    adx_period: 14              # ADX period; 0 = disabled; kline_limit must be >= 2*adx_period+1
+    adx_threshold: 25.0         # ADX >= this = trending, suppress entry (classic: 20 conservative / 25 standard)
+    position_poll_interval_sec: 30  # how often to poll exchange for closed positions
 notifications:
   telegram:
     bot_token: "your-bot-token-here"

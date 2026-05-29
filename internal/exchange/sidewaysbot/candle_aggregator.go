@@ -1,6 +1,7 @@
 package sidewaysbot
 
 import (
+	"math"
 	"sync"
 	"time"
 
@@ -30,8 +31,12 @@ func NewCandleAggregator(interval time.Duration, onClose func(string, exchange.C
 // Process updates the current candle for the trade's symbol.
 // If the trade crosses the interval boundary the current candle is flushed via onClose.
 func (a *CandleAggregator) Process(trade exchange.Trade) {
-	// Discard malformed ticks before they corrupt candle OHLCV data.
-	if trade.Price <= 0 || trade.Ts <= 0 {
+	// Discard malformed ticks: NaN/Inf price panics decimal.NewFromFloat;
+	// strconv.ParseFloat accepts "NaN"/"+Inf" without error from WS frames.
+	if trade.Price <= 0 || math.IsNaN(trade.Price) || math.IsInf(trade.Price, 0) || trade.Ts <= 0 {
+		return
+	}
+	if trade.Volume < 0 || math.IsNaN(trade.Volume) || math.IsInf(trade.Volume, 0) {
 		return
 	}
 	// Discard ticks with a timestamp far in the future (clock skew / malformed feed).
