@@ -31,9 +31,13 @@ func NewCandleAggregator(interval time.Duration, onClose func(string, exchange.C
 // If the trade crosses the interval boundary the current candle is flushed via onClose.
 func (a *CandleAggregator) Process(trade exchange.Trade) {
 	// Discard malformed ticks before they corrupt candle OHLCV data.
-	// The engine has its own price guard, but the aggregator is called first in bot.go,
-	// so we must validate here independently.
 	if trade.Price <= 0 || trade.Ts <= 0 {
+		return
+	}
+	// Discard ticks with a timestamp far in the future (clock skew / malformed feed).
+	// A future-timestamped tick would set cur.StartTime to that future epoch, causing
+	// all subsequent legitimate ticks to be rejected as "late" indefinitely.
+	if trade.Ts > time.Now().Add(2*a.interval).UnixMilli() {
 		return
 	}
 

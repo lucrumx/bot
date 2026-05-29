@@ -58,6 +58,9 @@ func BollingerBands(candles []exchange.Candle, period int) (BollingerBandsResult
 // ATR computes the Simple ATR over the last `period` candles.
 // Requires len(candles) >= period+1 (needs previous close for first TR).
 func ATR(candles []exchange.Candle, period int) (decimal.Decimal, error) {
+	if period <= 0 {
+		return decimal.Zero, fmt.Errorf("ATR: period must be > 0, got %d", period)
+	}
 	if len(candles) < period+1 {
 		return decimal.Zero, fmt.Errorf("ATR: need %d candles, got %d", period+1, len(candles))
 	}

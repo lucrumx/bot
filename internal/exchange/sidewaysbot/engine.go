@@ -252,9 +252,19 @@ func (e *Engine) openPosition(ctx context.Context, symbol, side string, price, t
 		Quantity:   qty,
 		DBRecordID: dbPos.ID,
 	}) {
-		// Should not happen (Full() check above), but if it does the DB record is orphaned.
+		// Should not happen (Full()+Find() checked above), but emergency-close to avoid
+		// an untracked open position with no TP/SL monitoring.
 		e.logger.Error().Str("symbol", symbol).
-			Msg("❌ position manager rejected add — DB record orphaned, blacklisting")
+			Msg("❌ position manager rejected add — emergency closing to avoid untracked position")
+		emergencyOrder2 := &models.Order{
+			ID: uuid.New(), Symbol: symbol, Market: models.OrderMarketLinear,
+			Side: orderSide, Type: models.OrderTypeMarket, Quantity: qty,
+		}
+		if closeErr := e.client.CloseOrder(ctx, emergencyOrder2); closeErr != nil {
+			e.logger.Error().Err(closeErr).Str("symbol", symbol).
+				Msg("❌ CRITICAL: emergency close failed after Add rejected — manual intervention required")
+		}
+		_ = e.repo.UpdateClosed(dbPos.ID, decimal.Zero, models.SidewaysPositionStatusClosedUnknown, emergencyOrder2.ID)
 		e.blacklistSymbol(symbol)
 		return
 	}
