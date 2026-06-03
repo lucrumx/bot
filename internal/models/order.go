@@ -85,6 +85,8 @@ type Order struct {
 	TimeInForce      TimeInForce     `gorm:"type:text;"`           // Only for limit orders
 	Price            decimal.Decimal `gorm:"type:decimal(28,12);"` // Price for limit order
 	Quantity         decimal.Decimal `gorm:"type:decimal(28,12);not null"`
+	TakeProfit       decimal.Decimal `gorm:"-"`                    // set on exchange via TP/SL order; not persisted
+	StopLoss         decimal.Decimal `gorm:"-"`                    // set on exchange via TP/SL order; not persisted
 	AvgPrice         decimal.Decimal `gorm:"type:decimal(28,12);"` // Average price of the market order
 	ExecutedQuantity decimal.Decimal `gorm:"type:decimal(28,12);"` // executed quantity for limit order
 	Commission       decimal.Decimal `gorm:"type:decimal(28,12);"` // commission for the order

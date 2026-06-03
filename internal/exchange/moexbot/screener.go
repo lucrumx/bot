@@ -128,11 +128,14 @@ func (s *Screener) scan(ctx context.Context) ([]SpreadData, error) {
 			continue
 		}
 
+		// Use MOEXSymbol as unique key so contracts with the same commodity name (e.g. GDM6 vs GDU6) track history independently
+		historyKey := instr.MOEXSymbol
+
 		// Record spread in history
-		s.spreadDetector.RecordSpread(instr.Name, spread)
+		s.spreadDetector.RecordSpread(historyKey, spread)
 
 		// Detect changes and generate alerts
-		alerts := s.spreadDetector.DetectChanges(instr.Name, spread)
+		alerts := s.spreadDetector.DetectChanges(historyKey, spread)
 		allAlerts = append(allAlerts, alerts...)
 	}
 

@@ -1,6 +1,10 @@
 package exchange
 
-import "github.com/shopspring/decimal"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 // Instrument contains contract specification for a trading symbol on an exchange.
 type Instrument struct {
@@ -13,4 +17,5 @@ type Instrument struct {
 	FundingInterval  int
 	UpperFundingRate decimal.Decimal
 	LowerFundingRate decimal.Decimal
+	LaunchTime       time.Time
 }

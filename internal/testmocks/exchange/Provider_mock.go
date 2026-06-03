@@ -470,6 +470,74 @@ func (_c *MockProvider_GetOrder_Call) RunAndReturn(run func(ctx context.Context,
 	return _c
 }
 
+// GetPositions provides a mock function for the type MockProvider
+func (_mock *MockProvider) GetPositions(ctx context.Context, category exchange.Category) ([]exchange.Position, error) {
+	ret := _mock.Called(ctx, category)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPositions")
+	}
+
+	var r0 []exchange.Position
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, exchange.Category) ([]exchange.Position, error)); ok {
+		return returnFunc(ctx, category)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, exchange.Category) []exchange.Position); ok {
+		r0 = returnFunc(ctx, category)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]exchange.Position)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, exchange.Category) error); ok {
+		r1 = returnFunc(ctx, category)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockProvider_GetPositions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPositions'
+type MockProvider_GetPositions_Call struct {
+	*mock.Call
+}
+
+// GetPositions is a helper method to define mock.On call
+//   - ctx context.Context
+//   - category exchange.Category
+func (_e *MockProvider_Expecter) GetPositions(ctx interface{}, category interface{}) *MockProvider_GetPositions_Call {
+	return &MockProvider_GetPositions_Call{Call: _e.mock.On("GetPositions", ctx, category)}
+}
+
+func (_c *MockProvider_GetPositions_Call) Run(run func(ctx context.Context, category exchange.Category)) *MockProvider_GetPositions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 exchange.Category
+		if args[1] != nil {
+			arg1 = args[1].(exchange.Category)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockProvider_GetPositions_Call) Return(positions []exchange.Position, err error) *MockProvider_GetPositions_Call {
+	_c.Call.Return(positions, err)
+	return _c
+}
+
+func (_c *MockProvider_GetPositions_Call) RunAndReturn(run func(ctx context.Context, category exchange.Category) ([]exchange.Position, error)) *MockProvider_GetPositions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetTickers provides a mock function for the type MockProvider
 func (_mock *MockProvider) GetTickers(ctx context.Context, symbols []string, category exchange.Category) ([]exchange.Ticker, error) {
 	ret := _mock.Called(ctx, symbols, category)

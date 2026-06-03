@@ -72,6 +72,7 @@ func (d *SpreadDetector) RecordSpread(instrumentName string, spread SpreadData) 
 }
 
 // DetectChanges checks for significant spread changes and returns alerts.
+// instrumentName is the unique history key (e.g. MOEXSymbol); currentSpread carries display fields.
 func (d *SpreadDetector) DetectChanges(instrumentName string, currentSpread SpreadData) []SpreadAlert {
 	var alerts []SpreadAlert
 
@@ -80,8 +81,10 @@ func (d *SpreadDetector) DetectChanges(instrumentName string, currentSpread Spre
 		return alerts
 	}
 
+	displayName := currentSpread.Name + " " + currentSpread.MOEXSymbol
+
 	// Check for open/close events
-	if alert := d.checkSpreadOpenClose(instrumentName, currentSpread); alert != nil {
+	if alert := d.checkSpreadOpenClose(instrumentName, displayName, currentSpread); alert != nil {
 		alerts = append(alerts, *alert)
 	}
 
@@ -120,7 +123,7 @@ func (d *SpreadDetector) DetectChanges(instrumentName string, currentSpread Spre
 			)
 
 			alert := SpreadAlert{
-				InstrumentName: instrumentName,
+				InstrumentName: displayName,
 				Type:           alertType,
 				Message:        message,
 				CurrentSpread:  currentSpread.SpreadPercent,
@@ -141,7 +144,8 @@ func (d *SpreadDetector) DetectChanges(instrumentName string, currentSpread Spre
 }
 
 // checkSpreadOpenClose checks if spread has opened or closed.
-func (d *SpreadDetector) checkSpreadOpenClose(instrumentName string, currentSpread SpreadData) *SpreadAlert {
+// instrumentName is the unique history key; displayName is shown in alerts.
+func (d *SpreadDetector) checkSpreadOpenClose(instrumentName, displayName string, currentSpread SpreadData) *SpreadAlert {
 	absSpread := math.Abs(currentSpread.SpreadPercent)
 	isClosed := absSpread < d.config.SpreadCloseThresholdPercent
 	wasOpen, hadPrevious := d.wasOpen[instrumentName]
@@ -156,7 +160,7 @@ func (d *SpreadDetector) checkSpreadOpenClose(instrumentName string, currentSpre
 	if wasOpen && isClosed {
 		// Spread closed
 		return &SpreadAlert{
-			InstrumentName: instrumentName,
+			InstrumentName: displayName,
 			Type:           AlertTypeClosed,
 			Message:        fmt.Sprintf("Spread closed (now %.2f%%, threshold: %.2f%%)", absSpread, d.config.SpreadCloseThresholdPercent),
 			CurrentSpread:  currentSpread.SpreadPercent,
@@ -167,7 +171,7 @@ func (d *SpreadDetector) checkSpreadOpenClose(instrumentName string, currentSpre
 	if !wasOpen && !isClosed {
 		// Spread opened
 		return &SpreadAlert{
-			InstrumentName: instrumentName,
+			InstrumentName: displayName,
 			Type:           AlertTypeOpened,
 			Message:        fmt.Sprintf("Spread opened (now %.2f%%)", absSpread),
 			CurrentSpread:  currentSpread.SpreadPercent,

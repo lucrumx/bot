@@ -57,6 +57,31 @@ const (
 	OrderModeMarket OrderMode = "market"
 )
 
+// SidewaysBotConfig contains configuration for the sideways-market trading bot.
+type SidewaysBotConfig struct {
+	MaxPositions            int      `yaml:"max_positions"`
+	PositionSizeUSDT        float64  `yaml:"position_size_usdt"`
+	TakeProfitPct           float64  `yaml:"take_profit_pct"`
+	StopLossPct             float64  `yaml:"stop_loss_pct"`
+	KlineInterval           int      `yaml:"kline_interval"` // candle size in minutes
+	KlineLimit              int      `yaml:"kline_limit"`    // candles loaded at bootstrap
+	MinTurnover24hUSDT      float64  `yaml:"min_turnover_24h_usdt"`
+	MinListingAgeDays       int      `yaml:"min_listing_age_days"`
+	BBWidthThreshold        float64  `yaml:"bb_width_threshold"` // ratio: 0.05 = 5% wide bands (NOT percent)
+	EntryZonePct            float64  `yaml:"entry_zone_pct"`
+	Leverage                int64    `yaml:"leverage"`
+	MinOrderValueUSDT       float64  `yaml:"min_order_value_usdt"`       // ByBit requires >= 5 USDT
+	OrderErrorCooldown      int      `yaml:"order_error_cooldown"`       // seconds to blacklist symbol after order error
+	MaxSMASlopePct          float64  `yaml:"max_sma_slope_pct"`          // max allowed drift between first/second half SMA (%)
+	ExcludeSymbols          []string `yaml:"exclude_symbols"`            // symbols the bot will never trade (e.g. ["BTCUSDT","ETHUSDT"])
+	BreakoutLookback        int      `yaml:"breakout_lookback"`          // candles to scan for recent breakout (0 = disabled)
+	BreakoutThresholdPct    float64  `yaml:"breakout_threshold_pct"`     // wick must exceed BB by this % to count as breakout
+	ShortTermSlopePct       float64  `yaml:"short_term_slope_pct"`       // max SMA drift over breakout_lookback window (%); catches gradual trends toward the band (0 = disabled)
+	ADXPeriod               int      `yaml:"adx_period"`                 // ADX period (0 = disabled); requires kline_limit >= 2*adx_period+1
+	ADXThreshold            float64  `yaml:"adx_threshold"`              // ADX values >= this indicate trending — suppress sideways signal (typically 20-25)
+	PositionPollIntervalSec int      `yaml:"position_poll_interval_sec"` // how often to poll exchange for closed positions (seconds)
+}
+
 // ArbitrageBotConfig contains configuration for arbitration bot.
 type ArbitrageBotConfig struct {
 	MaxAgeMs                int64     `yaml:"max_age_ms"`
@@ -95,4 +120,5 @@ type ExchangeConfig struct {
 	Bot             BotConfig             `yaml:"bot"`
 	ArbitrageBot    ArbitrageBotConfig    `yaml:"arbitration_bot"`
 	ManipulationBot ManipulationBotConfig `yaml:"manipulation_bot"`
+	SidewaysBot     SidewaysBotConfig     `yaml:"sideways_bot"`
 }
