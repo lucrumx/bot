@@ -111,11 +111,17 @@ type ManipulationBotConfig struct {
 	RPSTimerInterval   time.Duration `yaml:"rps_timer_interval"`
 }
 
+// FinamConfig contains configuration for Finam Trade API.
+type FinamConfig struct {
+	SecretKey string `yaml:"secret_key"`
+}
+
 // ExchangeConfig contains a configuration for an exchange.
 type ExchangeConfig struct {
 	ByBit           ByBitConfig           `yaml:"bybit"`
 	BingX           BingXConfig           `yaml:"bingx"`
 	MEXC            MEXCConfig            `yaml:"mexc"`
+	Finam           FinamConfig           `yaml:"finam"`
 	WsClient        WsClientConfig        `yaml:"ws_client"`
 	Bot             BotConfig             `yaml:"bot"`
 	ArbitrageBot    ArbitrageBotConfig    `yaml:"arbitration_bot"`

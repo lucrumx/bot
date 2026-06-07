@@ -9,6 +9,12 @@ import (
 	"github.com/lucrumx/bot/internal/config"
 )
 
+const (
+	sendTimeout    = 10 * time.Second
+	maxRetries     = 3
+	retryBaseDelay = 2 * time.Second
+)
+
 const baseURL = "https://api.telegram.org/bot%s/sendMessage"
 
 // TelegramNotifier is used to send notifications to a Telegram chat using the Telegram Bot API.
@@ -30,7 +36,7 @@ func NewTelegramNotifier(cfg *config.Config) *TelegramNotifier {
 		token:      token,
 		chatID:     cfg.Notifications.Telegram.ChatID,
 		url:        sendURL,
-		httpClient: &http.Client{Timeout: 5 * time.Second},
+		httpClient: &http.Client{Timeout: sendTimeout},
 		cfg:        cfg,
 	}
 }
@@ -40,26 +46,37 @@ func (t *TelegramNotifier) setTestOptions(url string, client *http.Client) {
 	t.httpClient = client
 }
 
-// Send sends a notification to the Telegram chat.
+// Send sends a notification to the Telegram chat, retrying on transient errors.
 func (t *TelegramNotifier) Send(message string) error {
 	params := url.Values{}
 	params.Add("chat_id", t.chatID)
 	params.Add("text", message)
 	params.Add("parse_mode", "HTML")
 
-	resp, err := t.httpClient.PostForm(t.url, params)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := resp.Body.Close(); closeErr != nil {
+	var lastErr error
+	for attempt := range maxRetries {
+		if attempt > 0 {
+			time.Sleep(retryBaseDelay * time.Duration(attempt))
+		}
+
+		resp, err := t.httpClient.PostForm(t.url, params)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
 			fmt.Printf("failed to close response body: %v\n", closeErr)
 		}
-	}()
 
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("telegram api unexpected status code: %d", resp.StatusCode)
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("telegram api unexpected status code: %d", resp.StatusCode)
+			continue
+		}
+
+		return nil
 	}
 
-	return nil
+	return fmt.Errorf("after %d attempts: %w", maxRetries, lastErr)
 }
