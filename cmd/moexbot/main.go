@@ -21,97 +21,96 @@ func main() {
 	zerolog.TimeFieldFormat = zerolog.TimeFormatUnix
 	logger := log.Output(zerolog.ConsoleWriter{Out: os.Stderr})
 
-	// Define commodity instruments to monitor
+	cfg, err := config.Load(logger)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to load config")
+	}
+
+	if cfg.Exchange.Finam.SecretKey == "" {
+		log.Fatal().Msg("Finam secret key is not set (exchange.finam.secret_key)")
+	}
+
 	instruments := []moexbot.InstrumentPair{
 		{
 			Name:                     "Gold",
-			MOEXSymbol:               "GDM6",    // Gold futures - June 2026
-			MOEXCurrency:             "USD",     // Gold is quoted in USD on MOEX
-			BinanceSymbol:            "XAUUSDT", // Gold/USDT perpetual
-			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+			FinamSymbol:              "GDM6@RTSX",
+			MOEXSymbol:               "GDM6",
+			BinanceSymbol:            "XAUUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.2,
 		},
 		{
 			Name:                     "Gold",
-			MOEXSymbol:               "GDU6",    // Gold futures - June 2026
-			MOEXCurrency:             "USD",     // Gold is quoted in USD on MOEX
-			BinanceSymbol:            "XAUUSDT", // Gold/USDT perpetual
-			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+			FinamSymbol:              "GDU6@RTSX",
+			MOEXSymbol:               "GDU6",
+			BinanceSymbol:            "XAUUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.2,
 		},
 		{
 			Name:                     "Silver",
-			MOEXSymbol:               "SVM6",    // Silver RUB futures (price per gram)
-			MOEXCurrency:             "USD",     // Silver is quoted in RUB on MOEX
-			BinanceSymbol:            "XAGUSDT", // Silver/USDT perpetual (price per troy ounce)
-			UnitConversionMultiplier: 1.0,       // Convert grams to troy ounce (1 troy oz = 31.1034768 grams)
+			FinamSymbol:              "SVM6@RTSX",
+			MOEXSymbol:               "SVM6",
+			BinanceSymbol:            "XAGUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.5,
 		},
 		{
 			Name:                     "Silver",
-			MOEXSymbol:               "SVU6",    // Silver RUB futures (price per gram)
-			MOEXCurrency:             "USD",     // Silver is quoted in RUB on MOEX
-			BinanceSymbol:            "XAGUSDT", // Silver/USDT perpetual (price per troy ounce)
-			UnitConversionMultiplier: 1.0,       // Convert grams to troy ounce (1 troy oz = 31.1034768 grams)
+			FinamSymbol:              "SVU6@RTSX",
+			MOEXSymbol:               "SVU6",
+			BinanceSymbol:            "XAGUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.5,
 		},
 		{
 			Name:                     "Platinum",
-			MOEXSymbol:               "PTM6",    // Platinum futures - June 2026
-			MOEXCurrency:             "USD",     // Platinum is quoted in USD on MOEX
-			BinanceSymbol:            "XPTUSDT", // Platinum/USDT perpetual
-			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+			FinamSymbol:              "PTM6@RTSX",
+			MOEXSymbol:               "PTM6",
+			BinanceSymbol:            "XPTUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.3,
 		},
 		{
 			Name:                     "Platinum",
-			MOEXSymbol:               "PTU6",    // Platinum futures - June 2026
-			MOEXCurrency:             "USD",     // Platinum is quoted in USD on MOEX
-			BinanceSymbol:            "XPTUSDT", // Platinum/USDT perpetual
-			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+			FinamSymbol:              "PTU6@RTSX",
+			MOEXSymbol:               "PTU6",
+			BinanceSymbol:            "XPTUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.3,
 		},
 		{
 			Name:                     "Palladium",
-			MOEXSymbol:               "PDM6",    // Palladium futures - June 2026
-			MOEXCurrency:             "USD",     // Palladium is quoted in USD on MOEX
-			BinanceSymbol:            "XPDUSDT", // Palladium/USDT perpetual
-			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+			FinamSymbol:              "PDM6@RTSX",
+			MOEXSymbol:               "PDM6",
+			BinanceSymbol:            "XPDUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.3,
 		},
 		{
 			Name:                     "Palladium",
-			MOEXSymbol:               "PDU6",    // Palladium futures - June 2026
-			MOEXCurrency:             "USD",     // Palladium is quoted in USD on MOEX
-			BinanceSymbol:            "XPDUSDT", // Palladium/USDT perpetual
-			UnitConversionMultiplier: 1.0,       // Same units (troy ounce)
+			FinamSymbol:              "PDU6@RTSX",
+			MOEXSymbol:               "PDU6",
+			BinanceSymbol:            "XPDUSDT",
+			UnitConversionMultiplier: 1.0,
+			ChangeThresholdPercent:   0.3,
 		},
 	}
 
-	// Configure spread change detection
-	alertConfig := &moexbot.SpreadAlertConfig{
-		ChangeThresholdPercent: 0.5, // Alert if spread changes by 0.5 percentage points
-		TimeIntervals: []time.Duration{
-			10 * time.Minute,
-			30 * time.Minute,
-			1 * time.Hour,
-		},
-		SpreadCloseThresholdPercent: 0.01, // Spread < 0.05% is considered closed
-	}
+	screener := moexbot.NewScreener(instruments, 10*time.Second, cfg.Exchange.Finam.SecretKey, logger)
 
-	// Create screener with 30-second update interval and alert config
-	screener := moexbot.NewScreener(instruments, 30*time.Second, alertConfig, logger)
-
-	// Set up Telegram notifications if configured
-	cfg, err := config.Load(logger)
-	if err != nil {
-		logger.Warn().Err(err).Msg("Failed to load config, Telegram notifications disabled")
-	} else if cfg.Notifications.Telegram.BotToken != "" && cfg.Notifications.Telegram.ChatID != "" {
+	if cfg.Notifications.Telegram.BotToken != "" && cfg.Notifications.Telegram.ChatID != "" {
 		telegram := notifier.NewTelegramNotifier(cfg)
 		screener.SetNotifier(telegram)
 		logger.Info().Msg("Telegram notifications enabled")
 	} else {
-		logger.Warn().Msg("Telegram notifications disabled (set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to enable)")
+		logger.Warn().Msg("Telegram notifications disabled (set notifications.telegram in config)")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	log.Info().Msg("MOEX/Binance commodity spread screener starting...")
-	log.Info().Msg("Monitoring: Gold, Silver, Platinum, Palladium, Brent Oil")
 	log.Info().Msg("Press Ctrl+C to stop")
 
 	if err := screener.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {

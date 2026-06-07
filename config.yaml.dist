@@ -14,6 +14,8 @@ database:
   port: "5432"
   ssl_mode: "disable"
 exchange:
+  finam:
+    secret_key: "your-finam-secret-key-here"
   bybit:
     base_url: "https://api.bybit.nl"
     ws_base_url: "wss://stream.bybit.com"
